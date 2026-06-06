@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using Core.Logging;
 using ShapezShifter.Flow;
@@ -14,6 +15,7 @@ public class Main : IMod
 {
     private const float HeartbeatIntervalSeconds = 1.0f;
     private const int MaxDiagnostics = 20;
+    private const string MapHandleOnlyWarning = "current_map_handle_available_does_not_imply_save_loaded";
 
     private readonly ILogger Logger;
     private readonly List<string> DiagnosticErrors = new List<string>();
@@ -182,7 +184,7 @@ public class Main : IMod
                 exportedAtUtc: DateTime.UtcNow,
                 runtime: Runtime,
                 errors: DiagnosticErrors,
-                warnings: DiagnosticWarnings);
+                warnings: BuildHeartbeatWarnings(Runtime));
 
             File.WriteAllText(ExportPath, json, Encoding.UTF8);
 
@@ -227,7 +229,7 @@ public class Main : IMod
             status.CoreAvailable = core != null;
             if (!status.CoreAvailable)
             {
-                status.ProbeStatus = RuntimeProbeStatus.Unavailable;
+                status.ProbeStatus = RuntimeProbeStatus.RuntimeUnavailable;
                 return status;
             }
 
@@ -235,14 +237,22 @@ public class Main : IMod
             status.LocalPlayerAvailable = localPlayer != null;
             if (!status.LocalPlayerAvailable)
             {
-                status.ProbeStatus = RuntimeProbeStatus.MenuOrNoSave;
+                status.ProbeStatus = RuntimeProbeStatus.RuntimeAvailableNoPlayer;
                 return status;
             }
 
-            status.CurrentMapAvailable = localPlayer.CurrentMap != null;
-            status.ProbeStatus = status.CurrentMapAvailable
-                ? RuntimeProbeStatus.MapAvailable
-                : RuntimeProbeStatus.MenuOrNoSave;
+            status.CurrentMapHandleAvailable = localPlayer.CurrentMap != null;
+            if (!status.CurrentMapHandleAvailable)
+            {
+                status.ProbeStatus = RuntimeProbeStatus.RuntimeAvailableNoMapHandle;
+                return status;
+            }
+
+            status.GameplaySessionDetected = TryDetectGameplaySession(out string gameplaySessionSignal);
+            status.GameplaySessionSignal = gameplaySessionSignal;
+            status.ProbeStatus = status.GameplaySessionDetected
+                ? RuntimeProbeStatus.GameplaySessionDetected
+                : RuntimeProbeStatus.RuntimeAvailableMapHandleOnly;
             return status;
         }
         catch (Exception ex)
@@ -252,6 +262,91 @@ public class Main : IMod
             LogProbeFailure(ex);
             return status;
         }
+    }
+
+    private bool TryDetectGameplaySession(out string signal)
+    {
+        const string signalName = "Game.Orchestration.Game.CurrentState";
+        signal = signalName + "=unavailable";
+
+        Type bootstrapperType = ResolveLoadedType("Game.Orchestration.GameBootstrapper", "Game.Orchestration");
+        if (bootstrapperType == null)
+        {
+            return false;
+        }
+
+        FieldInfo orchestratorField = bootstrapperType.GetField(
+            "GameOrchestrator",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        if (orchestratorField == null)
+        {
+            return false;
+        }
+
+        object orchestrator = orchestratorField.GetValue(null);
+        if (orchestrator == null)
+        {
+            return false;
+        }
+
+        FieldInfo gameField = orchestrator.GetType().GetField(
+            "Game",
+            BindingFlags.NonPublic | BindingFlags.Instance);
+        if (gameField == null)
+        {
+            return false;
+        }
+
+        object game = gameField.GetValue(orchestrator);
+        if (game == null)
+        {
+            return false;
+        }
+
+        PropertyInfo currentStateProperty = game.GetType().GetProperty(
+            "CurrentState",
+            BindingFlags.Public | BindingFlags.Instance);
+        if (currentStateProperty == null)
+        {
+            return false;
+        }
+
+        object currentState = currentStateProperty.GetValue(game, null);
+        string currentStateName = currentState?.ToString();
+        if (string.IsNullOrWhiteSpace(currentStateName))
+        {
+            return false;
+        }
+
+        signal = signalName + "=" + currentStateName;
+        return currentStateName == "InGame";
+    }
+
+    private static Type ResolveLoadedType(string typeName, string assemblyName)
+    {
+        Type type = Type.GetType(typeName + ", " + assemblyName);
+        if (type != null)
+        {
+            return type;
+        }
+
+        Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
+        for (int i = 0; i < assemblies.Length; i++)
+        {
+            AssemblyName loadedAssemblyName = assemblies[i].GetName();
+            if (loadedAssemblyName.Name != assemblyName)
+            {
+                continue;
+            }
+
+            type = assemblies[i].GetType(typeName, throwOnError: false);
+            if (type != null)
+            {
+                return type;
+            }
+        }
+
+        return null;
     }
 
     private void LogRuntimeStatusTransition(RuntimeStatus status)
@@ -264,18 +359,25 @@ public class Main : IMod
                 $"status={status.ProbeStatus}, " +
                 $"core={status.CoreAvailable}, " +
                 $"local_player={status.LocalPlayerAvailable}, " +
-                $"current_map={status.CurrentMapAvailable}");
+                $"current_map_handle={status.CurrentMapHandleAvailable}, " +
+                $"gameplay_session={status.GameplaySessionDetected}, " +
+                $"signal={status.GameplaySessionSignal ?? "none"}");
         }
 
-        if (LastProbeStatus != RuntimeProbeStatus.MapAvailable &&
-            status.ProbeStatus == RuntimeProbeStatus.MapAvailable)
+        if (LastProbeStatus != RuntimeProbeStatus.RuntimeAvailableMapHandleOnly &&
+            status.ProbeStatus == RuntimeProbeStatus.RuntimeAvailableMapHandleOnly)
         {
-            Logger.Info?.Log("map_projector runtime transition: current map available");
+            Logger.Info?.Log("map_projector runtime transition: map handle available, gameplay session not proven");
         }
-        else if (LastProbeStatus == RuntimeProbeStatus.MapAvailable &&
-                 status.ProbeStatus != RuntimeProbeStatus.MapAvailable)
+        else if (LastProbeStatus != RuntimeProbeStatus.GameplaySessionDetected &&
+                 status.ProbeStatus == RuntimeProbeStatus.GameplaySessionDetected)
         {
-            Logger.Info?.Log($"map_projector runtime transition: current map no longer available ({status.ProbeStatus})");
+            Logger.Info?.Log($"map_projector runtime transition: gameplay session detected ({status.GameplaySessionSignal})");
+        }
+        else if (LastProbeStatus == RuntimeProbeStatus.GameplaySessionDetected &&
+                 status.ProbeStatus != RuntimeProbeStatus.GameplaySessionDetected)
+        {
+            Logger.Info?.Log($"map_projector runtime transition: gameplay session no longer detected ({status.ProbeStatus})");
         }
 
         LastProbeStatus = status.ProbeStatus;
@@ -290,6 +392,17 @@ public class Main : IMod
 
         FirstProbeFailureLogged = true;
         Logger.Error?.Log($"map_projector availability probe failed: {ex}");
+    }
+
+    private IReadOnlyList<string> BuildHeartbeatWarnings(RuntimeStatus runtime)
+    {
+        List<string> warnings = new List<string>(DiagnosticWarnings);
+        if (runtime.CurrentMapHandleAvailable && !runtime.GameplaySessionDetected)
+        {
+            AddDiagnostic(warnings, MapHandleOnlyWarning);
+        }
+
+        return warnings;
     }
 
     private static void AddDiagnostic(List<string> diagnostics, string value)
@@ -311,9 +424,11 @@ public class Main : IMod
 internal static class RuntimeProbeStatus
 {
     public const string NotChecked = "not_checked";
-    public const string Unavailable = "unavailable";
-    public const string MenuOrNoSave = "menu_or_no_save";
-    public const string MapAvailable = "map_available";
+    public const string RuntimeUnavailable = "runtime_unavailable";
+    public const string RuntimeAvailableNoPlayer = "runtime_available_no_player";
+    public const string RuntimeAvailableNoMapHandle = "runtime_available_no_map_handle";
+    public const string RuntimeAvailableMapHandleOnly = "runtime_available_map_handle_only";
+    public const string GameplaySessionDetected = "gameplay_session_detected";
     public const string ProbeFailed = "probe_failed";
 }
 
@@ -322,7 +437,9 @@ internal sealed class RuntimeStatus
     public bool ProbeAttempted;
     public bool CoreAvailable;
     public bool LocalPlayerAvailable;
-    public bool CurrentMapAvailable;
+    public bool CurrentMapHandleAvailable;
+    public bool GameplaySessionDetected;
+    public string GameplaySessionSignal;
     public string ProbeStatus;
 
     public static RuntimeStatus NotChecked()
@@ -332,7 +449,9 @@ internal sealed class RuntimeStatus
             ProbeAttempted = false,
             CoreAvailable = false,
             LocalPlayerAvailable = false,
-            CurrentMapAvailable = false,
+            CurrentMapHandleAvailable = false,
+            GameplaySessionDetected = false,
+            GameplaySessionSignal = null,
             ProbeStatus = RuntimeProbeStatus.NotChecked
         };
     }
@@ -355,7 +474,7 @@ internal static class HeartbeatJson
     {
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"0.2\",");
+        json.AppendLine("  \"schema_version\": \"0.3\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -370,13 +489,21 @@ internal static class HeartbeatJson
         AppendJsonBool(json, runtime.CoreAvailable);
         json.AppendLine(",");
         json.Append("  \"save_loaded\": ");
-        AppendJsonBool(json, runtime.CurrentMapAvailable);
+        AppendJsonBool(json, runtime.GameplaySessionDetected);
         json.AppendLine(",");
         json.AppendLine("  \"runtime\": {");
         AppendJsonBoolProperty(json, "probe_attempted", runtime.ProbeAttempted, trailingComma: true);
         AppendJsonBoolProperty(json, "core_available", runtime.CoreAvailable, trailingComma: true);
         AppendJsonBoolProperty(json, "local_player_available", runtime.LocalPlayerAvailable, trailingComma: true);
-        AppendJsonBoolProperty(json, "current_map_available", runtime.CurrentMapAvailable, trailingComma: true);
+        AppendJsonBoolProperty(json, "current_map_handle_available", runtime.CurrentMapHandleAvailable, trailingComma: true);
+        AppendJsonBoolProperty(json, "gameplay_session_detected", runtime.GameplaySessionDetected, trailingComma: true);
+        if (!string.IsNullOrWhiteSpace(runtime.GameplaySessionSignal))
+        {
+            json.Append("    \"gameplay_session_signal\": ");
+            AppendJsonString(json, runtime.GameplaySessionSignal);
+            json.AppendLine(",");
+        }
+
         json.Append("    \"probe_status\": ");
         AppendJsonString(json, runtime.ProbeStatus);
         json.AppendLine();
