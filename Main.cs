@@ -23,7 +23,11 @@ public class Main : IMod
     private bool TickHandleRegistered;
     private bool Disposed;
     private bool FirstSuccessfulWriteLogged;
+    private bool FirstProbeSuccessLogged;
+    private bool FirstProbeFailureLogged;
     private DateTime LastFailureLogUtc = DateTime.MinValue;
+    private RuntimeStatus Runtime = RuntimeStatus.NotChecked();
+    private string LastProbeStatus = RuntimeProbeStatus.NotChecked;
     private float SecondsUntilNextHeartbeat = HeartbeatIntervalSeconds;
     private int ExportTick;
 
@@ -164,6 +168,9 @@ public class Main : IMod
 
         try
         {
+            Runtime = ProbeRuntimeStatus();
+            LogRuntimeStatusTransition(Runtime);
+
             string exportDirectory = Path.GetDirectoryName(ExportPath);
             if (!string.IsNullOrWhiteSpace(exportDirectory))
             {
@@ -173,6 +180,7 @@ public class Main : IMod
             string json = HeartbeatJson.Serialize(
                 exportTick: ExportTick,
                 exportedAtUtc: DateTime.UtcNow,
+                runtime: Runtime,
                 errors: DiagnosticErrors,
                 warnings: DiagnosticWarnings);
 
@@ -208,6 +216,82 @@ public class Main : IMod
         AddDiagnostic(DiagnosticErrors, error);
     }
 
+    private RuntimeStatus ProbeRuntimeStatus()
+    {
+        RuntimeStatus status = RuntimeStatus.NotChecked();
+        status.ProbeAttempted = true;
+
+        try
+        {
+            var core = GameHelper.Core;
+            status.CoreAvailable = core != null;
+            if (!status.CoreAvailable)
+            {
+                status.ProbeStatus = RuntimeProbeStatus.Unavailable;
+                return status;
+            }
+
+            var localPlayer = core.LocalPlayer;
+            status.LocalPlayerAvailable = localPlayer != null;
+            if (!status.LocalPlayerAvailable)
+            {
+                status.ProbeStatus = RuntimeProbeStatus.MenuOrNoSave;
+                return status;
+            }
+
+            status.CurrentMapAvailable = localPlayer.CurrentMap != null;
+            status.ProbeStatus = status.CurrentMapAvailable
+                ? RuntimeProbeStatus.MapAvailable
+                : RuntimeProbeStatus.MenuOrNoSave;
+            return status;
+        }
+        catch (Exception ex)
+        {
+            status.ProbeStatus = RuntimeProbeStatus.ProbeFailed;
+            AddDiagnosticError($"runtime_probe_failed:{ex.GetType().Name}:{ex.Message}");
+            LogProbeFailure(ex);
+            return status;
+        }
+    }
+
+    private void LogRuntimeStatusTransition(RuntimeStatus status)
+    {
+        if (status.ProbeStatus != RuntimeProbeStatus.ProbeFailed && !FirstProbeSuccessLogged)
+        {
+            FirstProbeSuccessLogged = true;
+            Logger.Info?.Log(
+                "map_projector availability probe succeeded: " +
+                $"status={status.ProbeStatus}, " +
+                $"core={status.CoreAvailable}, " +
+                $"local_player={status.LocalPlayerAvailable}, " +
+                $"current_map={status.CurrentMapAvailable}");
+        }
+
+        if (LastProbeStatus != RuntimeProbeStatus.MapAvailable &&
+            status.ProbeStatus == RuntimeProbeStatus.MapAvailable)
+        {
+            Logger.Info?.Log("map_projector runtime transition: current map available");
+        }
+        else if (LastProbeStatus == RuntimeProbeStatus.MapAvailable &&
+                 status.ProbeStatus != RuntimeProbeStatus.MapAvailable)
+        {
+            Logger.Info?.Log($"map_projector runtime transition: current map no longer available ({status.ProbeStatus})");
+        }
+
+        LastProbeStatus = status.ProbeStatus;
+    }
+
+    private void LogProbeFailure(Exception ex)
+    {
+        if (FirstProbeFailureLogged)
+        {
+            return;
+        }
+
+        FirstProbeFailureLogged = true;
+        Logger.Error?.Log($"map_projector availability probe failed: {ex}");
+    }
+
     private static void AddDiagnostic(List<string> diagnostics, string value)
     {
         if (diagnostics.Contains(value))
@@ -224,11 +308,40 @@ public class Main : IMod
     }
 }
 
+internal static class RuntimeProbeStatus
+{
+    public const string NotChecked = "not_checked";
+    public const string Unavailable = "unavailable";
+    public const string MenuOrNoSave = "menu_or_no_save";
+    public const string MapAvailable = "map_available";
+    public const string ProbeFailed = "probe_failed";
+}
+
+internal sealed class RuntimeStatus
+{
+    public bool ProbeAttempted;
+    public bool CoreAvailable;
+    public bool LocalPlayerAvailable;
+    public bool CurrentMapAvailable;
+    public string ProbeStatus;
+
+    public static RuntimeStatus NotChecked()
+    {
+        return new RuntimeStatus
+        {
+            ProbeAttempted = false,
+            CoreAvailable = false,
+            LocalPlayerAvailable = false,
+            CurrentMapAvailable = false,
+            ProbeStatus = RuntimeProbeStatus.NotChecked
+        };
+    }
+}
+
 internal static class HeartbeatJson
 {
     private static readonly string[] UnsupportedFeatures =
     {
-        "game_state_export_not_implemented",
         "map_export_not_implemented",
         "command_ingestion_not_implemented"
     };
@@ -236,12 +349,13 @@ internal static class HeartbeatJson
     public static string Serialize(
         int exportTick,
         DateTime exportedAtUtc,
+        RuntimeStatus runtime,
         IReadOnlyList<string> errors,
         IReadOnlyList<string> warnings)
     {
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"0.1\",");
+        json.AppendLine("  \"schema_version\": \"0.2\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -252,8 +366,21 @@ internal static class HeartbeatJson
             json,
             exportedAtUtc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture));
         json.AppendLine(",");
-        json.AppendLine("  \"game_available\": false,");
-        json.AppendLine("  \"save_loaded\": false,");
+        json.Append("  \"game_available\": ");
+        AppendJsonBool(json, runtime.CoreAvailable);
+        json.AppendLine(",");
+        json.Append("  \"save_loaded\": ");
+        AppendJsonBool(json, runtime.CurrentMapAvailable);
+        json.AppendLine(",");
+        json.AppendLine("  \"runtime\": {");
+        AppendJsonBoolProperty(json, "probe_attempted", runtime.ProbeAttempted, trailingComma: true);
+        AppendJsonBoolProperty(json, "core_available", runtime.CoreAvailable, trailingComma: true);
+        AppendJsonBoolProperty(json, "local_player_available", runtime.LocalPlayerAvailable, trailingComma: true);
+        AppendJsonBoolProperty(json, "current_map_available", runtime.CurrentMapAvailable, trailingComma: true);
+        json.Append("    \"probe_status\": ");
+        AppendJsonString(json, runtime.ProbeStatus);
+        json.AppendLine();
+        json.AppendLine("  },");
         json.AppendLine("  \"diagnostics\": {");
         AppendStringArrayProperty(json, "errors", errors, trailingComma: true);
         AppendStringArrayProperty(json, "warnings", warnings, trailingComma: true);
@@ -279,6 +406,29 @@ internal static class HeartbeatJson
         }
 
         json.AppendLine();
+    }
+
+    private static void AppendJsonBoolProperty(
+        StringBuilder json,
+        string name,
+        bool value,
+        bool trailingComma)
+    {
+        json.Append("    ");
+        AppendJsonString(json, name);
+        json.Append(": ");
+        AppendJsonBool(json, value);
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendJsonBool(StringBuilder json, bool value)
+    {
+        json.Append(value ? "true" : "false");
     }
 
     private static void AppendStringArray(StringBuilder json, IReadOnlyList<string> values)
