@@ -15,10 +15,6 @@
         <PublicizerLogFilePath>logs/krafs</PublicizerLogFilePath>
     </PropertyGroup>
 
-    <Target Name="SteamPublish">
-        <Exec Command='sh .\Steam\SteamPublish.sh "$(OutputPath)'/>
-    </Target>
-
     <ItemGroup>
         <PackageReference Include="MonoMod.RuntimeDetour" Version="25.3.0"/>
         <PackageReference Include="Krafs.Publicizer" Version="2.3.0">
@@ -29,12 +25,6 @@
 
     <ItemGroup>
         <None Update="manifest.json">
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-        </None>
-        <None Update="translations.json">
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-        </None>
-        <None Update="Resources/*">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </None>
     </ItemGroup>

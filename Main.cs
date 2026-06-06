@@ -35,8 +35,7 @@ public class Main : IMod
         ExportPath = ResolveExportPath();
         if (ExportPath == null)
         {
-            AddDiagnosticError("spz2_persistent_unavailable");
-            Logger.Error?.Log("map_projector heartbeat export disabled: SPZ2_PERSISTENT is unavailable");
+            AddDiagnosticError("persistent_export_root_unavailable");
             return;
         }
 
@@ -71,20 +70,53 @@ public class Main : IMod
         Logger.Info?.Log("map_projector disposed");
     }
 
-    private static string ResolveExportPath()
+    private string ResolveExportPath()
     {
-        string persistentPath = Environment.GetEnvironmentVariable("SPZ2_PERSISTENT");
-        if (string.IsNullOrWhiteSpace(persistentPath))
+        string persistentRoot = ResolvePersistentRoot();
+        if (persistentRoot == null)
         {
             return null;
         }
 
         return Path.Combine(
-            persistentPath,
+            persistentRoot,
             "orielle",
             "shapez2",
             "map_projector",
             "state.json");
+    }
+
+    private string ResolvePersistentRoot()
+    {
+        string environmentRoot = Environment.GetEnvironmentVariable("SPZ2_PERSISTENT");
+        if (!string.IsNullOrWhiteSpace(environmentRoot))
+        {
+            Logger.Info?.Log($"map_projector export root selected from SPZ2_PERSISTENT: {environmentRoot}");
+            return environmentRoot;
+        }
+
+        string unityRoot = ResolveUnityPersistentDataPath();
+        if (!string.IsNullOrWhiteSpace(unityRoot))
+        {
+            Logger.Info?.Log($"map_projector export root selected from Unity persistentDataPath: {unityRoot}");
+            return unityRoot;
+        }
+
+        Logger.Error?.Log("map_projector heartbeat export disabled: no persistent export root available");
+        return null;
+    }
+
+    private string ResolveUnityPersistentDataPath()
+    {
+        try
+        {
+            return UnityEngine.Application.persistentDataPath;
+        }
+        catch (Exception ex)
+        {
+            Logger.Error?.Log($"map_projector Unity persistentDataPath unavailable: {ex}");
+            return null;
+        }
     }
 
     private void RegisterHeartbeatTick()
