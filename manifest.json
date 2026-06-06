@@ -1,0 +1,22 @@
+{
+  "Version": "0.0.1",
+  "Title": "map_projector",
+  "Description": "Private local heartbeat export scaffold for Shapez 2 map projector development",
+  "Author": "piestyx",
+  "SavedModVersionCompabilityRangeWithSelf": "0.*.*",
+  "GameVersionSupportRange": "*",
+  "AffectsSaveGames": false,
+  "DisablesAchievements": false,
+  "Conflicts": [],
+  "IconPath": "",
+  "Assemblies": [
+    "mapproj.dll"
+  ],
+  "Dependencies": [
+    {
+      "ModId": "steam:3542611357",
+      "ModTitle": "Shapez Shifter",
+      "Version": ">=0.10.0"
+    }
+  ]
+}
