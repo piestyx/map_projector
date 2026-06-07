@@ -26,7 +26,8 @@ public class Main : IMod
     private const string LearningSurfaceHighlightTargetsUnavailableWarning = "learning_surface_highlight_targets_unavailable";
     private const string AvailableToolsUnavailableWarning = "available_tools_unavailable";
     private const string LocalizationResolutionUnavailableWarning = "localization_resolution_unavailable";
-    private const string HotbarSlotUnavailableWarning = "hotbar_slot_unavailable";
+    private const string HotbarRuntimeKeybindingUnavailableWarning = "hotbar_runtime_keybinding_unavailable";
+    private const string HotbarKeyInferredWarning = "hotbar_key_inferred_from_toolbar_path_not_runtime_binding";
     private const string ToolDefinitionIdGenericWarning = "tool_definition_id_generic";
     private const string HighlightToolMatchUnavailableWarning = "highlight_tool_match_unavailable";
     private const int MaxTutorialExecutors = 32;
@@ -668,6 +669,7 @@ public class Main : IMod
         if (TryResolveLocalizedText(builtText, localizationResolver, out string resolvedInstructionText))
         {
             tutorial.InstructionText = resolvedInstructionText;
+            tutorial.InstructionTextPlain = NormalizeRichTextPlain(resolvedInstructionText);
             sourceSignals.Add("Core.Localization.IText.Build(StringBuilder, GlobalLocalizationManager.Resolver, DefaultTextStyleProvider.Instance)");
         }
 
@@ -679,6 +681,7 @@ public class Main : IMod
         {
             tutorial.ProgressCurrent = progressCurrent;
             tutorial.ProgressRequired = progressRequired;
+            tutorial.Progress = LearningProgressSurface.From(progressCurrent, progressRequired);
             sourceSignals.Add(progressSourceSignal);
         }
 
@@ -1164,11 +1167,27 @@ public class Main : IMod
                                     TryGetFieldValueRecursive(element, "<PlacementInitiator>k__BackingField");
         string placementInitiatorId = TryResolvePlacementInitiatorId(placementInitiatorRegistry, placementInitiator);
         string label = TryResolveToolbarLabel(element, localizationResolver);
+        int[] parsedToolbarPathIndices = TryParseToolbarPathIndices(toolbarPath);
+        int? toolbarCategoryIndex = parsedToolbarPathIndices != null && parsedToolbarPathIndices.Length >= 1
+            ? parsedToolbarPathIndices[0]
+            : null;
+        int? toolbarChildIndex = parsedToolbarPathIndices != null && parsedToolbarPathIndices.Length >= 2
+            ? parsedToolbarPathIndices[1]
+            : null;
+        bool hasHotbarInference = TryInferHotbarFromToolbarPath(
+            typeName,
+            parsedToolbarPathIndices,
+            out int inferredHotbarSlot,
+            out string inferredHotbarKey);
 
         return new LearningToolItem
         {
             Slot = null,
             Key = null,
+            InferredHotbarSlot = hasHotbarInference ? inferredHotbarSlot : null,
+            InferredHotbarKey = hasHotbarInference ? inferredHotbarKey : null,
+            HotbarInferenceSource = hasHotbarInference ? "toolbar_path_child_index_plus_one" : null,
+            HotbarInferenceConfidence = hasHotbarInference ? "derived_not_runtime_keybinding" : null,
             Label = label,
             LabelKey = labelKey,
             TitleLazyText = titleLazyText,
@@ -1178,6 +1197,9 @@ public class Main : IMod
             ContentKey = contentKey,
             ToolbarIndex = toolbarIndex,
             ToolbarPath = toolbarPath,
+            ToolbarPathIndices = parsedToolbarPathIndices,
+            ToolbarCategoryIndex = toolbarCategoryIndex,
+            ToolbarChildIndex = toolbarChildIndex,
             TypeName = typeName,
             SourceSignal = "Game.Orchestration.PlayerInteractionOrchestrator.Toolbar.RootElement.GetChildren().PresentationData; " +
                            "PlayerInteractionOrchestrator.PlacementInitiatorRegistry.Serial(PlacementInitiatorId)"
@@ -1291,6 +1313,79 @@ public class Main : IMod
         return builder.ToString();
     }
 
+    private static int[] TryParseToolbarPathIndices(string toolbarPath)
+    {
+        if (string.IsNullOrWhiteSpace(toolbarPath))
+        {
+            return null;
+        }
+
+        string[] segments = toolbarPath.Split('/');
+        if (segments.Length == 0 || segments[0] != "root")
+        {
+            return null;
+        }
+
+        int[] indices = new int[segments.Length - 1];
+        for (int i = 1; i < segments.Length; i++)
+        {
+            if (!int.TryParse(segments[i], NumberStyles.None, CultureInfo.InvariantCulture, out int index))
+            {
+                return null;
+            }
+
+            indices[i - 1] = index;
+        }
+
+        return indices;
+    }
+
+    private static bool TryInferHotbarFromToolbarPath(
+        string typeName,
+        IReadOnlyList<int> toolbarPathIndices,
+        out int inferredHotbarSlot,
+        out string inferredHotbarKey)
+    {
+        inferredHotbarSlot = 0;
+        inferredHotbarKey = null;
+        if (toolbarPathIndices == null ||
+            toolbarPathIndices.Count != 2 ||
+            !IsHotbarInferrableToolbarElementType(typeName))
+        {
+            return false;
+        }
+
+        int childIndex = toolbarPathIndices[1];
+        if (childIndex < 0)
+        {
+            return false;
+        }
+
+        inferredHotbarSlot = childIndex + 1;
+        inferredHotbarKey = inferredHotbarSlot.ToString(CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    private static bool IsHotbarInferrableToolbarElementType(string typeName)
+    {
+        string simpleName = GetSimpleTypeName(typeName);
+        return simpleName == "EmphasizablePlacementToolbarElement" ||
+               simpleName == "PlacementToolbarElement";
+    }
+
+    private static string GetSimpleTypeName(string typeName)
+    {
+        if (string.IsNullOrWhiteSpace(typeName))
+        {
+            return null;
+        }
+
+        int lastDot = typeName.LastIndexOf('.');
+        return lastDot >= 0 && lastDot < typeName.Length - 1
+            ? typeName.Substring(lastDot + 1)
+            : typeName;
+    }
+
     private static string TryGetLazyTextKey(string lazyText)
     {
         return TryParseLazyTextKey(lazyText, out string key) ? key : null;
@@ -1365,6 +1460,7 @@ public class Main : IMod
 
                 target.MatchesAvailableTool = true;
                 target.MatchingToolIndex = j;
+                target.MatchingToolKey = ResolveMatchingToolKey(target.TargetKey, tool);
                 target.TargetLabel = tool.Label;
                 matched = true;
                 break;
@@ -1375,6 +1471,26 @@ public class Main : IMod
                 target.MatchesAvailableTool = false;
             }
         }
+    }
+
+    private static string ResolveMatchingToolKey(string targetKey, LearningToolItem tool)
+    {
+        if (tool == null || string.IsNullOrWhiteSpace(targetKey))
+        {
+            return null;
+        }
+
+        if (targetKey == tool.PlacementInitiatorId)
+        {
+            return tool.PlacementInitiatorId;
+        }
+
+        if (targetKey == tool.BuildingOrToolKey)
+        {
+            return tool.BuildingOrToolKey;
+        }
+
+        return null;
     }
 
     private static string DetermineLearningSurfaceStatus(LearningSurfaceStatus learningSurface)
@@ -1768,6 +1884,120 @@ public class Main : IMod
         }
     }
 
+    private static string NormalizeRichTextPlain(string richText)
+    {
+        if (string.IsNullOrWhiteSpace(richText))
+        {
+            return null;
+        }
+
+        string textWithoutMarkup = StripRichTextMarkup(richText);
+        string normalized = NormalizeWhitespace(textWithoutMarkup);
+        return string.IsNullOrWhiteSpace(normalized) ? null : normalized;
+    }
+
+    private static string StripRichTextMarkup(string richText)
+    {
+        StringBuilder builder = new StringBuilder();
+        int transparentColorDepth = 0;
+        int i = 0;
+        while (i < richText.Length)
+        {
+            char c = richText[i];
+            if (c == '<')
+            {
+                int tagEnd = richText.IndexOf('>', i + 1);
+                if (tagEnd < 0)
+                {
+                    if (transparentColorDepth == 0)
+                    {
+                        builder.Append(c);
+                    }
+
+                    i++;
+                    continue;
+                }
+
+                string tag = richText.Substring(i + 1, tagEnd - i - 1);
+                if (IsTransparentColorStartTag(tag))
+                {
+                    transparentColorDepth++;
+                }
+                else if (IsColorEndTag(tag) && transparentColorDepth > 0)
+                {
+                    transparentColorDepth--;
+                }
+
+                i = tagEnd + 1;
+                continue;
+            }
+
+            if (transparentColorDepth == 0)
+            {
+                builder.Append(c);
+            }
+
+            i++;
+        }
+
+        return builder.ToString();
+    }
+
+    private static bool IsTransparentColorStartTag(string tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag))
+        {
+            return false;
+        }
+
+        string trimmed = tag.Trim();
+        const string prefix = "color=";
+        if (!trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string color = trimmed.Substring(prefix.Length).Trim().Trim('"', '\'');
+        return color.Length == 9 &&
+               color[0] == '#' &&
+               color.EndsWith("00", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsColorEndTag(string tag)
+    {
+        return string.Equals(tag?.Trim(), "/color", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeWhitespace(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        StringBuilder builder = new StringBuilder();
+        bool pendingSpace = false;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (char.IsWhiteSpace(c))
+            {
+                pendingSpace = builder.Length > 0;
+                continue;
+            }
+
+            if (pendingSpace)
+            {
+                builder.Append(' ');
+                pendingSpace = false;
+            }
+
+            builder.Append(c);
+        }
+
+        return builder.ToString().Trim();
+    }
+
     private static bool TryReadSerializedPlacerId(object serial, out string id)
     {
         id = null;
@@ -2066,7 +2296,13 @@ public class Main : IMod
 
                     if (tool.Slot == null || string.IsNullOrWhiteSpace(tool.Key))
                     {
-                        AddDiagnostic(warnings, HotbarSlotUnavailableWarning);
+                        AddDiagnostic(warnings, HotbarRuntimeKeybindingUnavailableWarning);
+                    }
+
+                    if (tool.InferredHotbarSlot != null ||
+                        !string.IsNullOrWhiteSpace(tool.InferredHotbarKey))
+                    {
+                        AddDiagnostic(warnings, HotbarKeyInferredWarning);
                     }
 
                     if (string.IsNullOrWhiteSpace(tool.DefinitionId) ||
@@ -2380,9 +2616,11 @@ internal sealed class LearningTutorialSurface
     public string StepId;
     public string InstructionLazyText;
     public string InstructionText;
+    public string InstructionTextPlain;
     public string InstructionTextKey;
     public int? ProgressCurrent;
     public int? ProgressRequired;
+    public LearningProgressSurface Progress;
     public string SourceSignal;
 
     public static LearningTutorialSurface Unavailable()
@@ -2393,10 +2631,45 @@ internal sealed class LearningTutorialSurface
             StepId = null,
             InstructionLazyText = null,
             InstructionText = null,
+            InstructionTextPlain = null,
             InstructionTextKey = null,
             ProgressCurrent = null,
             ProgressRequired = null,
+            Progress = LearningProgressSurface.Unavailable(),
             SourceSignal = null
+        };
+    }
+}
+
+internal sealed class LearningProgressSurface
+{
+    public bool Available;
+    public int? Current;
+    public int? Required;
+    public bool Complete;
+    public double? Ratio;
+
+    public static LearningProgressSurface Unavailable()
+    {
+        return new LearningProgressSurface
+        {
+            Available = false,
+            Current = null,
+            Required = null,
+            Complete = false,
+            Ratio = null
+        };
+    }
+
+    public static LearningProgressSurface From(int current, int required)
+    {
+        return new LearningProgressSurface
+        {
+            Available = true,
+            Current = current,
+            Required = required,
+            Complete = required > 0 && current >= required,
+            Ratio = required > 0 ? (double)current / required : null
         };
     }
 }
@@ -2425,6 +2698,7 @@ internal sealed class LearningHighlightTargetItem
     public string TargetLabel;
     public bool? MatchesAvailableTool;
     public int? MatchingToolIndex;
+    public string MatchingToolKey;
     public int? CellCount;
     public string Bounds;
     public string SourceSignal;
@@ -2461,6 +2735,10 @@ internal sealed class LearningToolItem
 {
     public int? Slot;
     public string Key;
+    public int? InferredHotbarSlot;
+    public string InferredHotbarKey;
+    public string HotbarInferenceSource;
+    public string HotbarInferenceConfidence;
     public string Label;
     public string LabelKey;
     public string TitleLazyText;
@@ -2470,6 +2748,9 @@ internal sealed class LearningToolItem
     public string ContentKey;
     public int? ToolbarIndex;
     public string ToolbarPath;
+    public int[] ToolbarPathIndices;
+    public int? ToolbarCategoryIndex;
+    public int? ToolbarChildIndex;
     public string TypeName;
     public string SourceSignal;
 }
@@ -2511,7 +2792,7 @@ internal static class HeartbeatJson
 
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"0.6\",");
+        json.AppendLine("  \"schema_version\": \"0.7\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -2608,9 +2889,11 @@ internal static class HeartbeatJson
         AppendNullableStringProperty(json, "      ", "step_id", tutorial.StepId, trailingComma: true);
         AppendNullableStringProperty(json, "      ", "instruction_lazy_text", tutorial.InstructionLazyText, trailingComma: true);
         AppendNullableStringProperty(json, "      ", "instruction_text", tutorial.InstructionText, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "instruction_text_plain", tutorial.InstructionTextPlain, trailingComma: true);
         AppendNullableStringProperty(json, "      ", "instruction_text_key", tutorial.InstructionTextKey, trailingComma: true);
         AppendNullableIntProperty(json, "      ", "progress_current", tutorial.ProgressCurrent, trailingComma: true);
         AppendNullableIntProperty(json, "      ", "progress_required", tutorial.ProgressRequired, trailingComma: true);
+        AppendLearningProgressProperty(json, "      ", "progress", tutorial.Progress, trailingComma: true);
         AppendNullableStringProperty(json, "      ", "source_signal", tutorial.SourceSignal, trailingComma: false);
         json.AppendLine("    },");
 
@@ -2656,6 +2939,7 @@ internal static class HeartbeatJson
             AppendNullableStringProperty(json, "          ", "target_label", item.TargetLabel, trailingComma: true);
             AppendNullableBoolProperty(json, "          ", "matches_available_tool", item.MatchesAvailableTool, trailingComma: true);
             AppendNullableIntProperty(json, "          ", "matching_tool_index", item.MatchingToolIndex, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "matching_tool_key", item.MatchingToolKey, trailingComma: true);
             AppendNullableIntProperty(json, "          ", "cell_count", item.CellCount, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "bounds", item.Bounds, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "source_signal", item.SourceSignal, trailingComma: false);
@@ -2702,6 +2986,10 @@ internal static class HeartbeatJson
             json.AppendLine("        {");
             AppendNullableIntProperty(json, "          ", "slot", item.Slot, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "key", item.Key, trailingComma: true);
+            AppendNullableIntProperty(json, "          ", "inferred_hotbar_slot", item.InferredHotbarSlot, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "inferred_hotbar_key", item.InferredHotbarKey, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "hotbar_inference_source", item.HotbarInferenceSource, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "hotbar_inference_confidence", item.HotbarInferenceConfidence, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "label", item.Label, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "label_key", item.LabelKey, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "title_lazy_text", item.TitleLazyText, trailingComma: true);
@@ -2711,6 +2999,9 @@ internal static class HeartbeatJson
             AppendNullableStringProperty(json, "          ", "content_key", item.ContentKey, trailingComma: true);
             AppendNullableIntProperty(json, "          ", "toolbar_index", item.ToolbarIndex, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "toolbar_path", item.ToolbarPath, trailingComma: true);
+            AppendNullableIntArrayProperty(json, "          ", "toolbar_path_indices", item.ToolbarPathIndices, trailingComma: true);
+            AppendNullableIntProperty(json, "          ", "toolbar_category_index", item.ToolbarCategoryIndex, trailingComma: true);
+            AppendNullableIntProperty(json, "          ", "toolbar_child_index", item.ToolbarChildIndex, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "type_name", item.TypeName, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "source_signal", item.SourceSignal, trailingComma: false);
             json.Append("        }");
@@ -2834,6 +3125,36 @@ internal static class HeartbeatJson
         json.AppendLine();
     }
 
+    private static void AppendLearningProgressProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        LearningProgressSurface progress,
+        bool trailingComma)
+    {
+        if (progress == null)
+        {
+            progress = LearningProgressSurface.Unavailable();
+        }
+
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.AppendLine(": {");
+        AppendJsonBoolProperty(json, indent + "  ", "available", progress.Available, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "current", progress.Current, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "required", progress.Required, trailingComma: true);
+        AppendJsonBoolProperty(json, indent + "  ", "complete", progress.Complete, trailingComma: true);
+        AppendNullableDoubleProperty(json, indent + "  ", "ratio", progress.Ratio, trailingComma: false);
+        json.Append(indent);
+        json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
     private static void AppendNullableIntProperty(
         StringBuilder json,
         string indent,
@@ -2847,6 +3168,71 @@ internal static class HeartbeatJson
         if (value.HasValue)
         {
             json.Append(value.Value.ToString(CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            json.Append("null");
+        }
+
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendNullableIntArrayProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        IReadOnlyList<int> values,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (values == null)
+        {
+            json.Append("null");
+        }
+        else
+        {
+            json.Append("[");
+            for (int i = 0; i < values.Count; i++)
+            {
+                if (i > 0)
+                {
+                    json.Append(", ");
+                }
+
+                json.Append(values[i].ToString(CultureInfo.InvariantCulture));
+            }
+
+            json.Append("]");
+        }
+
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendNullableDoubleProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        double? value,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (value.HasValue)
+        {
+            json.Append(value.Value.ToString("0.0################", CultureInfo.InvariantCulture));
         }
         else
         {
