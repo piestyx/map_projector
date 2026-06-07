@@ -21,6 +21,16 @@ public class Main : IMod
     private const string MapSummaryCountsUnavailableWarning = "map_summary_counts_unavailable";
     private const string TutorialInstructionUnavailableWarning = "tutorial_or_objective_instruction_unavailable";
     private const string HighlightMarkersUnavailableWarning = "highlight_marker_signal_unavailable";
+    private const string LearningSurfaceTutorialUnavailableWarning = "learning_surface_tutorial_unavailable";
+    private const string TutorialProgressUnavailableWarning = "tutorial_progress_not_found";
+    private const string LearningSurfaceHighlightTargetsUnavailableWarning = "learning_surface_highlight_targets_unavailable";
+    private const string AvailableToolsUnavailableWarning = "available_tools_unavailable";
+    private const int MaxTutorialExecutors = 32;
+    private const int MaxNestedStringBinders = 8;
+    private const int MaxHighlightTargetItems = 16;
+    private const int MaxHighlightTargetCountProbe = 1000;
+    private const int MaxToolbarElements = 200;
+    private const int MaxAvailableToolItems = 32;
 
     private readonly ILogger Logger;
     private readonly List<string> DiagnosticErrors = new List<string>();
@@ -34,12 +44,16 @@ public class Main : IMod
     private bool FirstProbeFailureLogged;
     private bool FirstReconnaissanceSuccessLogged;
     private bool FirstReconnaissanceFailureLogged;
+    private bool FirstLearningSurfaceSuccessLogged;
+    private bool FirstLearningSurfaceFailureLogged;
     private Type GameBootstrapperType;
     private FieldInfo GameBootstrapperOrchestratorField;
     private FieldInfo GameOrchestratorGameField;
     private FieldInfo GameOrchestratorCurrentSubOrchestratorField;
     private PropertyInfo GameCurrentStateProperty;
     private FieldInfo GameSessionTutorialField;
+    private FieldInfo GameSessionPlayerInteractionOrchestratorField;
+    private FieldInfo PlayerInteractionToolbarField;
     private DateTime LastFailureLogUtc = DateTime.MinValue;
     private RuntimeStatus Runtime = RuntimeStatus.NotChecked();
     private string LastProbeStatus = RuntimeProbeStatus.NotChecked;
@@ -187,6 +201,8 @@ public class Main : IMod
             LogRuntimeStatusTransition(Runtime);
             ReconnaissanceStatus reconnaissance = ProbeReconnaissance(Runtime);
             LogReconnaissanceStatus(reconnaissance);
+            LearningSurfaceStatus learningSurface = ProbeLearningSurface(Runtime);
+            LogLearningSurfaceStatus(learningSurface);
 
             string exportDirectory = Path.GetDirectoryName(ExportPath);
             if (!string.IsNullOrWhiteSpace(exportDirectory))
@@ -199,8 +215,9 @@ public class Main : IMod
                 exportedAtUtc: DateTime.UtcNow,
                 runtime: Runtime,
                 reconnaissance: reconnaissance,
+                learningSurface: learningSurface,
                 errors: DiagnosticErrors,
-                warnings: BuildHeartbeatWarnings(Runtime, reconnaissance));
+                warnings: BuildHeartbeatWarnings(Runtime, reconnaissance, learningSurface));
 
             File.WriteAllText(ExportPath, json, Encoding.UTF8);
 
@@ -571,6 +588,606 @@ public class Main : IMod
             : ReconnaissanceStatusValues.Partial;
     }
 
+    private LearningSurfaceStatus ProbeLearningSurface(RuntimeStatus runtime)
+    {
+        if (runtime == null || !runtime.GameplaySessionDetected)
+        {
+            return LearningSurfaceStatus.SkippedNotInGameplay();
+        }
+
+        LearningSurfaceStatus learningSurface = LearningSurfaceStatus.AttemptedStatus();
+        try
+        {
+            object tutorialManager = TryGetTutorialManager();
+            object currentStep = TryGetPropertyValue(tutorialManager, "CurrentMainStep");
+            learningSurface.Tutorial = ProbeLearningTutorial(currentStep);
+            learningSurface.HighlightTargets = ProbeLearningHighlightTargets(tutorialManager);
+            learningSurface.AvailableTools = ProbeAvailableTools();
+            learningSurface.Status = DetermineLearningSurfaceStatus(learningSurface);
+            return learningSurface;
+        }
+        catch (Exception ex)
+        {
+            learningSurface.Status = LearningSurfaceStatusValues.Failed;
+            AddDiagnosticError($"learning_surface_failed:{ex.GetType().Name}:{ex.Message}");
+            LogLearningSurfaceFailure(ex);
+            return learningSurface;
+        }
+    }
+
+    private static LearningTutorialSurface ProbeLearningTutorial(object currentStep)
+    {
+        LearningTutorialSurface tutorial = LearningTutorialSurface.Unavailable();
+        if (currentStep == null)
+        {
+            return tutorial;
+        }
+
+        List<string> sourceSignals = new List<string>();
+        string rawStepId = null;
+        object stepId = TryGetPropertyValue(currentStep, "Id");
+        if (TryGetNonEmptyString(stepId, out rawStepId))
+        {
+            tutorial.StepId = NormalizeTutorialStepId(rawStepId);
+            sourceSignals.Add("Game.Tutorial.TutorialManager.CurrentMainStep.Id");
+        }
+
+        object builtText = TryInvokeParameterlessMethod(currentStep, "BuildText");
+        if (TryGetNonEmptyString(builtText, out string instructionLazyText))
+        {
+            tutorial.InstructionLazyText = instructionLazyText;
+            sourceSignals.Add("Game.Tutorial.TutorialManager.CurrentMainStep.BuildText().ToString()");
+        }
+
+        if (tutorial.StepId == null &&
+            TryParseLazyTextKey(tutorial.InstructionLazyText, out string parsedStepId))
+        {
+            tutorial.StepId = parsedStepId;
+            sourceSignals.Add("LazyText[...] fallback");
+        }
+
+        if (TryExtractTutorialProgress(
+                currentStep,
+                out int progressCurrent,
+                out int progressRequired,
+                out string progressSourceSignal))
+        {
+            tutorial.ProgressCurrent = progressCurrent;
+            tutorial.ProgressRequired = progressRequired;
+            sourceSignals.Add(progressSourceSignal);
+        }
+
+        tutorial.Available =
+            tutorial.StepId != null ||
+            tutorial.InstructionLazyText != null ||
+            tutorial.ProgressCurrent.HasValue ||
+            tutorial.ProgressRequired.HasValue;
+        tutorial.SourceSignal = sourceSignals.Count == 0 ? null : string.Join("; ", sourceSignals);
+        return tutorial;
+    }
+
+    private static bool TryExtractTutorialProgress(
+        object currentStep,
+        out int progressCurrent,
+        out int progressRequired,
+        out string sourceSignal)
+    {
+        progressCurrent = 0;
+        progressRequired = 0;
+        sourceSignal = null;
+
+        object executors = TryGetPropertyValue(currentStep, "TutorialStepExecutors");
+        if (!(executors is IEnumerable enumerable))
+        {
+            return false;
+        }
+
+        int executorCount = 0;
+        foreach (object executor in enumerable)
+        {
+            executorCount++;
+            if (executorCount > MaxTutorialExecutors)
+            {
+                return false;
+            }
+
+            if (TryExtractTutorialProgressFromExecutor(
+                    executor,
+                    out progressCurrent,
+                    out progressRequired,
+                    out sourceSignal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryExtractTutorialProgressFromExecutor(
+        object executor,
+        out int progressCurrent,
+        out int progressRequired,
+        out string sourceSignal)
+    {
+        progressCurrent = 0;
+        progressRequired = 0;
+        sourceSignal = null;
+        if (executor == null)
+        {
+            return false;
+        }
+
+        Type type = executor.GetType();
+        while (type != null)
+        {
+            FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            for (int i = 0; i < fields.Length; i++)
+            {
+                if (!IsPotentialTutorialProgressField(fields[i]))
+                {
+                    continue;
+                }
+
+                object fieldValue;
+                try
+                {
+                    fieldValue = fields[i].GetValue(executor);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (TryExtractTutorialProgressFromValue(
+                        fieldValue,
+                        out progressCurrent,
+                        out progressRequired,
+                        out sourceSignal))
+                {
+                    return true;
+                }
+            }
+
+            type = type.BaseType;
+        }
+
+        return false;
+    }
+
+    private static bool IsPotentialTutorialProgressField(FieldInfo field)
+    {
+        if (field == null)
+        {
+            return false;
+        }
+
+        string fieldName = field.Name ?? string.Empty;
+        string fieldTypeName = field.FieldType?.Name ?? string.Empty;
+        string fieldFullTypeName = field.FieldType?.FullName ?? string.Empty;
+        return fieldName.IndexOf("Binder", StringComparison.OrdinalIgnoreCase) >= 0 ||
+               fieldTypeName.IndexOf("Binder", StringComparison.OrdinalIgnoreCase) >= 0 ||
+               fieldFullTypeName.IndexOf("StringBinders", StringComparison.Ordinal) >= 0;
+    }
+
+    private static bool TryExtractTutorialProgressFromValue(
+        object value,
+        out int progressCurrent,
+        out int progressRequired,
+        out string sourceSignal)
+    {
+        progressCurrent = 0;
+        progressRequired = 0;
+        sourceSignal = null;
+        if (value == null)
+        {
+            return false;
+        }
+
+        if (IsTutorialProgressBinder(value) &&
+            TryReadTutorialProgressBinder(value, out progressCurrent, out progressRequired))
+        {
+            sourceSignal = "TutorialStepExecutors.*.TutorialStepPlacementCountStringBinder";
+            return true;
+        }
+
+        if (!(value is IEnumerable enumerable) || value is string)
+        {
+            return false;
+        }
+
+        int binderCount = 0;
+        foreach (object item in enumerable)
+        {
+            binderCount++;
+            if (binderCount > MaxNestedStringBinders)
+            {
+                return false;
+            }
+
+            if (IsTutorialProgressBinder(item) &&
+                TryReadTutorialProgressBinder(item, out progressCurrent, out progressRequired))
+            {
+                sourceSignal = "TutorialStepExecutors.*.StringBinders.*.TutorialStepPlacementCountStringBinder";
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsTutorialProgressBinder(object value)
+    {
+        if (value == null)
+        {
+            return false;
+        }
+
+        Type type = value.GetType();
+        return type.Name == "TutorialStepPlacementCountStringBinder" ||
+               type.FullName == "Game.Core.Tutorial.StringBinders.TutorialStepPlacementCountStringBinder";
+    }
+
+    private static bool TryReadTutorialProgressBinder(
+        object binder,
+        out int progressCurrent,
+        out int progressRequired)
+    {
+        progressCurrent = 0;
+        progressRequired = 0;
+        if (!TryGetIntFieldValueRecursive(binder, "Current", out progressCurrent) ||
+            !TryGetIntFieldValueRecursive(binder, "Required", out progressRequired))
+        {
+            return false;
+        }
+
+        return progressRequired > 0;
+    }
+
+    private static LearningHighlightTargetsSurface ProbeLearningHighlightTargets(object tutorialManager)
+    {
+        LearningHighlightTargetsSurface targets = LearningHighlightTargetsSurface.Unavailable();
+        if (tutorialManager == null)
+        {
+            return targets;
+        }
+
+        object highlightedPlacers = TryGetPropertyValue(tutorialManager, "HighlightedPlacers") ??
+                                    TryInvokeParameterlessMethod(tutorialManager, "GetHighlightedPlacers");
+        if (!(highlightedPlacers is IEnumerable enumerable))
+        {
+            return targets;
+        }
+
+        try
+        {
+            List<LearningHighlightTargetItem> items = new List<LearningHighlightTargetItem>();
+            int count = 0;
+            foreach (object item in enumerable)
+            {
+                count++;
+                if (count > MaxHighlightTargetCountProbe)
+                {
+                    return LearningHighlightTargetsSurface.Unavailable();
+                }
+
+                if (items.Count < MaxHighlightTargetItems)
+                {
+                    items.Add(BuildHighlightTargetItem(item));
+                }
+            }
+
+            targets.Available = true;
+            targets.Count = count;
+            targets.Items = items;
+            return targets;
+        }
+        catch
+        {
+            return LearningHighlightTargetsSurface.Unavailable();
+        }
+    }
+
+    private static LearningHighlightTargetItem BuildHighlightTargetItem(object target)
+    {
+        return new LearningHighlightTargetItem
+        {
+            TypeName = target?.GetType().FullName,
+            TargetKey = TryReadHighlightTargetKey(target),
+            CellCount = null,
+            Bounds = null,
+            SourceSignal = "Game.Tutorial.TutorialManager.HighlightedPlacers"
+        };
+    }
+
+    private static string TryReadHighlightTargetKey(object target)
+    {
+        if (target == null)
+        {
+            return null;
+        }
+
+        object id = TryGetFieldValueRecursive(target, "Id") ?? TryGetPropertyValue(target, "Id");
+        if (TryGetNonEmptyString(id, out string idText))
+        {
+            return idText;
+        }
+
+        return TryGetNonEmptyString(target, out string targetText) ? targetText : null;
+    }
+
+    private LearningAvailableToolsSurface ProbeAvailableTools()
+    {
+        LearningAvailableToolsSurface tools = LearningAvailableToolsSurface.AttemptedUnavailable();
+        object playerInteraction = TryGetPlayerInteractionOrchestrator();
+        if (playerInteraction == null)
+        {
+            return tools;
+        }
+
+        object toolbar = TryGetToolbarModel(playerInteraction);
+        object rootElement = TryGetPropertyValue(toolbar, "RootElement");
+        if (rootElement == null)
+        {
+            return tools;
+        }
+
+        List<object> elements = new List<object>();
+        if (!TryCollectToolbarElements(rootElement, elements, MaxToolbarElements))
+        {
+            return tools;
+        }
+
+        List<LearningToolItem> items = new List<LearningToolItem>();
+        for (int i = 0; i < elements.Count && items.Count < MaxAvailableToolItems; i++)
+        {
+            object element = elements[i];
+            if (!IsAvailableToolbarCandidate(element))
+            {
+                continue;
+            }
+
+            items.Add(BuildAvailableToolItem(element));
+        }
+
+        tools.Available = items.Count > 0;
+        tools.Items = items;
+        return tools;
+    }
+
+    private object TryGetPlayerInteractionOrchestrator()
+    {
+        object currentSubOrchestrator = TryGetCurrentSubOrchestrator();
+        if (currentSubOrchestrator == null)
+        {
+            return null;
+        }
+
+        if (GameSessionPlayerInteractionOrchestratorField == null)
+        {
+            GameSessionPlayerInteractionOrchestratorField = currentSubOrchestrator.GetType().GetField(
+                "PlayerInteractionOrchestrator",
+                BindingFlags.NonPublic | BindingFlags.Instance);
+            if (GameSessionPlayerInteractionOrchestratorField == null)
+            {
+                return null;
+            }
+        }
+
+        return GameSessionPlayerInteractionOrchestratorField.GetValue(currentSubOrchestrator);
+    }
+
+    private object TryGetToolbarModel(object playerInteraction)
+    {
+        if (playerInteraction == null)
+        {
+            return null;
+        }
+
+        if (PlayerInteractionToolbarField == null)
+        {
+            PlayerInteractionToolbarField = playerInteraction.GetType().GetField(
+                "Toolbar",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            if (PlayerInteractionToolbarField == null)
+            {
+                return null;
+            }
+        }
+
+        return PlayerInteractionToolbarField.GetValue(playerInteraction);
+    }
+
+    private static bool TryCollectToolbarElements(object element, List<object> elements, int maxElements)
+    {
+        if (element == null)
+        {
+            return true;
+        }
+
+        if (elements.Count >= maxElements)
+        {
+            return false;
+        }
+
+        elements.Add(element);
+
+        object children = TryInvokeParameterlessMethod(element, "GetChildren") ??
+                          TryGetPropertyValue(element, "Children");
+        if (!(children is IEnumerable enumerable))
+        {
+            return true;
+        }
+
+        foreach (object child in enumerable)
+        {
+            if (!TryCollectToolbarElements(child, elements, maxElements))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsAvailableToolbarCandidate(object element)
+    {
+        if (element == null)
+        {
+            return false;
+        }
+
+        if (TryGetBoolProperty(element, "Shown", out bool shown) && !shown)
+        {
+            return false;
+        }
+
+        if (TryGetBoolProperty(element, "IsUnlocked", out bool unlocked) && !unlocked)
+        {
+            return false;
+        }
+
+        object presentationData = TryGetPropertyValue(element, "PresentationData");
+        if (presentationData == null)
+        {
+            return false;
+        }
+
+        string typeName = element.GetType().Name;
+        return typeName != "RootToolbarElement";
+    }
+
+    private static LearningToolItem BuildAvailableToolItem(object element)
+    {
+        string typeName = element?.GetType().FullName;
+        string titleLazyText = TryReadToolbarTitleLazyText(element);
+        string definitionId = TryReadToolbarDefinitionId(element);
+        string key = FirstNonEmpty(definitionId, titleLazyText, typeName);
+
+        return new LearningToolItem
+        {
+            Slot = null,
+            Key = key,
+            TitleLazyText = titleLazyText,
+            DefinitionId = definitionId,
+            TypeName = typeName,
+            SourceSignal = "Game.Orchestration.PlayerInteractionOrchestrator.Toolbar.RootElement.GetChildren().PresentationData"
+        };
+    }
+
+    private static string TryReadToolbarTitleLazyText(object element)
+    {
+        object presentationData = TryGetPropertyValue(element, "PresentationData");
+        object title = TryGetPropertyValue(presentationData, "Title");
+        return TryGetNonEmptyString(title, out string titleText) ? titleText : null;
+    }
+
+    private static string TryReadToolbarDefinitionId(object element)
+    {
+        object entityType = TryGetPropertyValue(element, "EntityType") ??
+                            TryGetFieldValueRecursive(element, "<EntityType>k__BackingField");
+        if (TryGetNonEmptyString(entityType, out string entityTypeText))
+        {
+            return entityTypeText;
+        }
+
+        object placementInitiator = TryGetPropertyValue(element, "PlacementInitiator") ??
+                                    TryGetFieldValueRecursive(element, "<PlacementInitiator>k__BackingField");
+        if (TryGetNonEmptyString(placementInitiator, out string placementInitiatorText))
+        {
+            return placementInitiatorText;
+        }
+
+        object blueprintEntry = TryGetFieldValueRecursive(element, "BlueprintEntry");
+        return TryGetNonEmptyString(blueprintEntry, out string blueprintEntryText) ? blueprintEntryText : null;
+    }
+
+    private static string DetermineLearningSurfaceStatus(LearningSurfaceStatus learningSurface)
+    {
+        if (learningSurface == null || !learningSurface.Attempted)
+        {
+            return LearningSurfaceStatusValues.NotAttempted;
+        }
+
+        int availableSections = 0;
+        if (learningSurface.Tutorial != null && learningSurface.Tutorial.Available)
+        {
+            availableSections++;
+        }
+
+        if (learningSurface.HighlightTargets != null && learningSurface.HighlightTargets.Available)
+        {
+            availableSections++;
+        }
+
+        if (learningSurface.AvailableTools != null && learningSurface.AvailableTools.Available)
+        {
+            availableSections++;
+        }
+
+        if (availableSections == 0)
+        {
+            return LearningSurfaceStatusValues.Unavailable;
+        }
+
+        return availableSections == 3
+            ? LearningSurfaceStatusValues.Available
+            : LearningSurfaceStatusValues.Partial;
+    }
+
+    private static string NormalizeTutorialStepId(string rawStepId)
+    {
+        if (string.IsNullOrWhiteSpace(rawStepId))
+        {
+            return null;
+        }
+
+        string trimmedStepId = rawStepId.Trim();
+        if (TryParseLazyTextKey(trimmedStepId, out string parsedStepId))
+        {
+            return parsedStepId;
+        }
+
+        return trimmedStepId.StartsWith("tutorial.", StringComparison.Ordinal)
+            ? trimmedStepId
+            : "tutorial." + trimmedStepId;
+    }
+
+    private static bool TryParseLazyTextKey(string lazyText, out string key)
+    {
+        key = null;
+        if (string.IsNullOrWhiteSpace(lazyText))
+        {
+            return false;
+        }
+
+        const string prefix = "LazyText[";
+        const string suffix = "]";
+        string trimmed = lazyText.Trim();
+        if (!trimmed.StartsWith(prefix, StringComparison.Ordinal) ||
+            !trimmed.EndsWith(suffix, StringComparison.Ordinal) ||
+            trimmed.Length <= prefix.Length + suffix.Length)
+        {
+            return false;
+        }
+
+        key = trimmed.Substring(prefix.Length, trimmed.Length - prefix.Length - suffix.Length);
+        return !string.IsNullOrWhiteSpace(key);
+    }
+
+    private static string FirstNonEmpty(params string[] values)
+    {
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(values[i]))
+            {
+                return values[i];
+            }
+        }
+
+        return null;
+    }
+
     private static bool TryGetIntProperty(object target, string propertyName, out int value)
     {
         value = 0;
@@ -604,6 +1221,31 @@ public class Main : IMod
         return false;
     }
 
+    private static bool TryGetBoolProperty(object target, string propertyName, out bool value)
+    {
+        value = false;
+        object propertyValue = TryGetPropertyValue(target, propertyName);
+        if (propertyValue == null)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (propertyValue is bool boolValue)
+            {
+                value = boolValue;
+                return true;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+
+        return false;
+    }
+
     private static object TryGetPropertyValue(object target, string propertyName)
     {
         if (target == null)
@@ -622,6 +1264,70 @@ public class Main : IMod
         {
             return null;
         }
+    }
+
+    private static object TryGetFieldValueRecursive(object target, string fieldName)
+    {
+        if (target == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            Type type = target.GetType();
+            while (type != null)
+            {
+                FieldInfo field = type.GetField(
+                    fieldName,
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                if (field != null)
+                {
+                    return field.GetValue(target);
+                }
+
+                type = type.BaseType;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+
+        return null;
+    }
+
+    private static bool TryGetIntFieldValueRecursive(object target, string fieldName, out int value)
+    {
+        value = 0;
+        object fieldValue = TryGetFieldValueRecursive(target, fieldName);
+        if (fieldValue == null)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (fieldValue is int intValue)
+            {
+                value = intValue;
+                return true;
+            }
+
+            if (fieldValue is long longValue &&
+                longValue >= int.MinValue &&
+                longValue <= int.MaxValue)
+            {
+                value = (int)longValue;
+                return true;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+
+        return false;
     }
 
     private static object TryInvokeParameterlessMethod(object target, string methodName)
@@ -811,9 +1517,40 @@ public class Main : IMod
         Logger.Error?.Log($"map_projector reconnaissance failed: {ex}");
     }
 
+    private void LogLearningSurfaceStatus(LearningSurfaceStatus learningSurface)
+    {
+        if (learningSurface == null ||
+            !learningSurface.Attempted ||
+            learningSurface.Status == LearningSurfaceStatusValues.Failed ||
+            FirstLearningSurfaceSuccessLogged)
+        {
+            return;
+        }
+
+        FirstLearningSurfaceSuccessLogged = true;
+        Logger.Info?.Log(
+            "map_projector learning surface completed: " +
+            $"status={learningSurface.Status}, " +
+            $"tutorial={learningSurface.Tutorial?.Available}, " +
+            $"highlight_targets={learningSurface.HighlightTargets?.Available}, " +
+            $"available_tools={learningSurface.AvailableTools?.Available}");
+    }
+
+    private void LogLearningSurfaceFailure(Exception ex)
+    {
+        if (FirstLearningSurfaceFailureLogged)
+        {
+            return;
+        }
+
+        FirstLearningSurfaceFailureLogged = true;
+        Logger.Error?.Log($"map_projector learning surface failed: {ex}");
+    }
+
     private IReadOnlyList<string> BuildHeartbeatWarnings(
         RuntimeStatus runtime,
-        ReconnaissanceStatus reconnaissance)
+        ReconnaissanceStatus reconnaissance,
+        LearningSurfaceStatus learningSurface)
     {
         List<string> warnings = new List<string>(DiagnosticWarnings);
         if (runtime.CurrentMapHandleAvailable && !runtime.GameplaySessionDetected)
@@ -845,6 +1582,31 @@ public class Main : IMod
         if (reconnaissance.HighlightMarkers == null || !reconnaissance.HighlightMarkers.Available)
         {
             AddDiagnostic(warnings, HighlightMarkersUnavailableWarning);
+        }
+
+        if (learningSurface == null || !learningSurface.Attempted)
+        {
+            return warnings;
+        }
+
+        if (learningSurface.Tutorial == null || !learningSurface.Tutorial.Available)
+        {
+            AddDiagnostic(warnings, LearningSurfaceTutorialUnavailableWarning);
+        }
+        else if (learningSurface.Tutorial.ProgressCurrent == null ||
+                 learningSurface.Tutorial.ProgressRequired == null)
+        {
+            AddDiagnostic(warnings, TutorialProgressUnavailableWarning);
+        }
+
+        if (learningSurface.HighlightTargets == null || !learningSurface.HighlightTargets.Available)
+        {
+            AddDiagnostic(warnings, LearningSurfaceHighlightTargetsUnavailableWarning);
+        }
+
+        if (learningSurface.AvailableTools == null || !learningSurface.AvailableTools.Available)
+        {
+            AddDiagnostic(warnings, AvailableToolsUnavailableWarning);
         }
 
         return warnings;
@@ -1057,12 +1819,160 @@ internal sealed class HighlightMarkersRecon
     }
 }
 
+internal static class LearningSurfaceStatusValues
+{
+    public const string NotAttempted = "not_attempted";
+    public const string SkippedNotInGameplay = "skipped_not_in_gameplay";
+    public const string Unavailable = "unavailable";
+    public const string Partial = "partial";
+    public const string Available = "available";
+    public const string Failed = "failed";
+}
+
+internal sealed class LearningSurfaceStatus
+{
+    public bool Attempted;
+    public bool GatedByGameplaySession;
+    public string Status;
+    public LearningTutorialSurface Tutorial;
+    public LearningHighlightTargetsSurface HighlightTargets;
+    public LearningAvailableToolsSurface AvailableTools;
+
+    public static LearningSurfaceStatus NotAttemptedStatus()
+    {
+        return new LearningSurfaceStatus
+        {
+            Attempted = false,
+            GatedByGameplaySession = true,
+            Status = LearningSurfaceStatusValues.NotAttempted,
+            Tutorial = LearningTutorialSurface.Unavailable(),
+            HighlightTargets = LearningHighlightTargetsSurface.Unavailable(),
+            AvailableTools = LearningAvailableToolsSurface.NotAttempted()
+        };
+    }
+
+    public static LearningSurfaceStatus SkippedNotInGameplay()
+    {
+        return new LearningSurfaceStatus
+        {
+            Attempted = false,
+            GatedByGameplaySession = true,
+            Status = LearningSurfaceStatusValues.SkippedNotInGameplay,
+            Tutorial = LearningTutorialSurface.Unavailable(),
+            HighlightTargets = LearningHighlightTargetsSurface.Unavailable(),
+            AvailableTools = LearningAvailableToolsSurface.NotAttempted()
+        };
+    }
+
+    public static LearningSurfaceStatus AttemptedStatus()
+    {
+        return new LearningSurfaceStatus
+        {
+            Attempted = true,
+            GatedByGameplaySession = true,
+            Status = LearningSurfaceStatusValues.Unavailable,
+            Tutorial = LearningTutorialSurface.Unavailable(),
+            HighlightTargets = LearningHighlightTargetsSurface.Unavailable(),
+            AvailableTools = LearningAvailableToolsSurface.AttemptedUnavailable()
+        };
+    }
+}
+
+internal sealed class LearningTutorialSurface
+{
+    public bool Available;
+    public string StepId;
+    public string InstructionLazyText;
+    public string InstructionText;
+    public int? ProgressCurrent;
+    public int? ProgressRequired;
+    public string SourceSignal;
+
+    public static LearningTutorialSurface Unavailable()
+    {
+        return new LearningTutorialSurface
+        {
+            Available = false,
+            StepId = null,
+            InstructionLazyText = null,
+            InstructionText = null,
+            ProgressCurrent = null,
+            ProgressRequired = null,
+            SourceSignal = null
+        };
+    }
+}
+
+internal sealed class LearningHighlightTargetsSurface
+{
+    public bool Available;
+    public int Count;
+    public IReadOnlyList<LearningHighlightTargetItem> Items;
+
+    public static LearningHighlightTargetsSurface Unavailable()
+    {
+        return new LearningHighlightTargetsSurface
+        {
+            Available = false,
+            Count = 0,
+            Items = new List<LearningHighlightTargetItem>()
+        };
+    }
+}
+
+internal sealed class LearningHighlightTargetItem
+{
+    public string TypeName;
+    public string TargetKey;
+    public int? CellCount;
+    public string Bounds;
+    public string SourceSignal;
+}
+
+internal sealed class LearningAvailableToolsSurface
+{
+    public bool Attempted;
+    public bool Available;
+    public IReadOnlyList<LearningToolItem> Items;
+
+    public static LearningAvailableToolsSurface NotAttempted()
+    {
+        return new LearningAvailableToolsSurface
+        {
+            Attempted = false,
+            Available = false,
+            Items = new List<LearningToolItem>()
+        };
+    }
+
+    public static LearningAvailableToolsSurface AttemptedUnavailable()
+    {
+        return new LearningAvailableToolsSurface
+        {
+            Attempted = true,
+            Available = false,
+            Items = new List<LearningToolItem>()
+        };
+    }
+}
+
+internal sealed class LearningToolItem
+{
+    public int? Slot;
+    public string Key;
+    public string TitleLazyText;
+    public string DefinitionId;
+    public string TypeName;
+    public string SourceSignal;
+}
+
 internal static class HeartbeatJson
 {
     private static readonly string[] UnsupportedFeatures =
     {
         "full_map_export_not_implemented",
         "entity_export_not_implemented",
+        "full_entity_export_not_implemented",
         "command_ingestion_not_implemented"
     };
 
@@ -1071,6 +1981,7 @@ internal static class HeartbeatJson
         DateTime exportedAtUtc,
         RuntimeStatus runtime,
         ReconnaissanceStatus reconnaissance,
+        LearningSurfaceStatus learningSurface,
         IReadOnlyList<string> errors,
         IReadOnlyList<string> warnings)
     {
@@ -1079,9 +1990,14 @@ internal static class HeartbeatJson
             reconnaissance = ReconnaissanceStatus.NotAttemptedStatus();
         }
 
+        if (learningSurface == null)
+        {
+            learningSurface = LearningSurfaceStatus.NotAttemptedStatus();
+        }
+
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"0.4\",");
+        json.AppendLine("  \"schema_version\": \"0.5\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -1116,6 +2032,8 @@ internal static class HeartbeatJson
         json.AppendLine();
         json.AppendLine("  },");
         AppendReconnaissance(json, reconnaissance);
+        json.AppendLine(",");
+        AppendLearningSurface(json, learningSurface);
         json.AppendLine(",");
         json.AppendLine("  \"diagnostics\": {");
         AppendStringArrayProperty(json, "errors", errors, trailingComma: true);
@@ -1158,6 +2076,136 @@ internal static class HeartbeatJson
         json.Append("  }");
     }
 
+    private static void AppendLearningSurface(StringBuilder json, LearningSurfaceStatus learningSurface)
+    {
+        LearningTutorialSurface tutorial = learningSurface.Tutorial ?? LearningTutorialSurface.Unavailable();
+        LearningHighlightTargetsSurface highlightTargets =
+            learningSurface.HighlightTargets ?? LearningHighlightTargetsSurface.Unavailable();
+        LearningAvailableToolsSurface availableTools =
+            learningSurface.AvailableTools ?? LearningAvailableToolsSurface.NotAttempted();
+
+        json.AppendLine("  \"learning_surface\": {");
+        AppendJsonBoolProperty(json, "attempted", learningSurface.Attempted, trailingComma: true);
+        AppendJsonBoolProperty(json, "gated_by_gameplay_session", learningSurface.GatedByGameplaySession, trailingComma: true);
+        AppendJsonStringProperty(json, "    ", "status", learningSurface.Status, trailingComma: true);
+
+        json.AppendLine("    \"tutorial\": {");
+        AppendJsonBoolProperty(json, "      ", "available", tutorial.Available, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "step_id", tutorial.StepId, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "instruction_lazy_text", tutorial.InstructionLazyText, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "instruction_text", tutorial.InstructionText, trailingComma: true);
+        AppendNullableIntProperty(json, "      ", "progress_current", tutorial.ProgressCurrent, trailingComma: true);
+        AppendNullableIntProperty(json, "      ", "progress_required", tutorial.ProgressRequired, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "source_signal", tutorial.SourceSignal, trailingComma: false);
+        json.AppendLine("    },");
+
+        json.AppendLine("    \"highlight_targets\": {");
+        AppendJsonBoolProperty(json, "      ", "available", highlightTargets.Available, trailingComma: true);
+        AppendJsonIntProperty(json, "      ", "count", highlightTargets.Count, trailingComma: true);
+        AppendHighlightTargetItemsProperty(json, highlightTargets.Items, trailingComma: false);
+        json.AppendLine("    },");
+
+        json.AppendLine("    \"available_tools\": {");
+        AppendJsonBoolProperty(json, "      ", "attempted", availableTools.Attempted, trailingComma: true);
+        AppendJsonBoolProperty(json, "      ", "available", availableTools.Available, trailingComma: true);
+        AppendToolItemsProperty(json, availableTools.Items, trailingComma: false);
+        json.AppendLine("    }");
+        json.Append("  }");
+    }
+
+    private static void AppendHighlightTargetItemsProperty(
+        StringBuilder json,
+        IReadOnlyList<LearningHighlightTargetItem> items,
+        bool trailingComma)
+    {
+        json.Append("      \"items\": ");
+        if (items == null || items.Count == 0)
+        {
+            json.Append("[]");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("[");
+        for (int i = 0; i < items.Count; i++)
+        {
+            LearningHighlightTargetItem item = items[i];
+            json.AppendLine("        {");
+            AppendNullableStringProperty(json, "          ", "type_name", item.TypeName, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "target_key", item.TargetKey, trailingComma: true);
+            AppendNullableIntProperty(json, "          ", "cell_count", item.CellCount, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "bounds", item.Bounds, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "source_signal", item.SourceSignal, trailingComma: false);
+            json.Append("        }");
+            if (i < items.Count - 1)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+        }
+
+        json.Append("      ]");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendToolItemsProperty(
+        StringBuilder json,
+        IReadOnlyList<LearningToolItem> items,
+        bool trailingComma)
+    {
+        json.Append("      \"items\": ");
+        if (items == null || items.Count == 0)
+        {
+            json.Append("[]");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("[");
+        for (int i = 0; i < items.Count; i++)
+        {
+            LearningToolItem item = items[i];
+            json.AppendLine("        {");
+            AppendNullableIntProperty(json, "          ", "slot", item.Slot, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "key", item.Key, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "title_lazy_text", item.TitleLazyText, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "definition_id", item.DefinitionId, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "type_name", item.TypeName, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "source_signal", item.SourceSignal, trailingComma: false);
+            json.Append("        }");
+            if (i < items.Count - 1)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+        }
+
+        json.Append("      ]");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
     private static void AppendStringArrayProperty(
         StringBuilder json,
         string name,
@@ -1196,6 +2244,25 @@ internal static class HeartbeatJson
         AppendJsonString(json, name);
         json.Append(": ");
         AppendJsonBool(json, value);
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendJsonIntProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        int value,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        json.Append(value.ToString(CultureInfo.InvariantCulture));
         if (trailingComma)
         {
             json.Append(",");
