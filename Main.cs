@@ -25,6 +25,10 @@ public class Main : IMod
     private const string TutorialProgressUnavailableWarning = "tutorial_progress_not_found";
     private const string LearningSurfaceHighlightTargetsUnavailableWarning = "learning_surface_highlight_targets_unavailable";
     private const string AvailableToolsUnavailableWarning = "available_tools_unavailable";
+    private const string LocalizationResolutionUnavailableWarning = "localization_resolution_unavailable";
+    private const string HotbarSlotUnavailableWarning = "hotbar_slot_unavailable";
+    private const string ToolDefinitionIdGenericWarning = "tool_definition_id_generic";
+    private const string HighlightToolMatchUnavailableWarning = "highlight_tool_match_unavailable";
     private const int MaxTutorialExecutors = 32;
     private const int MaxNestedStringBinders = 8;
     private const int MaxHighlightTargetItems = 16;
@@ -53,7 +57,9 @@ public class Main : IMod
     private PropertyInfo GameCurrentStateProperty;
     private FieldInfo GameSessionTutorialField;
     private FieldInfo GameSessionPlayerInteractionOrchestratorField;
+    private FieldInfo GameSessionLocalizationManagerField;
     private FieldInfo PlayerInteractionToolbarField;
+    private FieldInfo PlayerInteractionPlacementInitiatorRegistryField;
     private DateTime LastFailureLogUtc = DateTime.MinValue;
     private RuntimeStatus Runtime = RuntimeStatus.NotChecked();
     private string LastProbeStatus = RuntimeProbeStatus.NotChecked;
@@ -600,9 +606,16 @@ public class Main : IMod
         {
             object tutorialManager = TryGetTutorialManager();
             object currentStep = TryGetPropertyValue(tutorialManager, "CurrentMainStep");
-            learningSurface.Tutorial = ProbeLearningTutorial(currentStep);
+            object localizationResolver = TryGetLocalizationResolver();
+            object playerInteraction = TryGetPlayerInteractionOrchestrator();
+            object placementInitiatorRegistry = TryGetPlacementInitiatorRegistry(playerInteraction);
+            learningSurface.Tutorial = ProbeLearningTutorial(currentStep, localizationResolver);
             learningSurface.HighlightTargets = ProbeLearningHighlightTargets(tutorialManager);
-            learningSurface.AvailableTools = ProbeAvailableTools();
+            learningSurface.AvailableTools = ProbeAvailableTools(
+                playerInteraction,
+                placementInitiatorRegistry,
+                localizationResolver);
+            ConnectHighlightTargetsToAvailableTools(learningSurface.HighlightTargets, learningSurface.AvailableTools);
             learningSurface.Status = DetermineLearningSurfaceStatus(learningSurface);
             return learningSurface;
         }
@@ -615,7 +628,7 @@ public class Main : IMod
         }
     }
 
-    private static LearningTutorialSurface ProbeLearningTutorial(object currentStep)
+    private static LearningTutorialSurface ProbeLearningTutorial(object currentStep, object localizationResolver)
     {
         LearningTutorialSurface tutorial = LearningTutorialSurface.Unavailable();
         if (currentStep == null)
@@ -636,6 +649,7 @@ public class Main : IMod
         if (TryGetNonEmptyString(builtText, out string instructionLazyText))
         {
             tutorial.InstructionLazyText = instructionLazyText;
+            tutorial.InstructionTextKey = TryGetLazyTextKey(instructionLazyText);
             sourceSignals.Add("Game.Tutorial.TutorialManager.CurrentMainStep.BuildText().ToString()");
         }
 
@@ -644,6 +658,17 @@ public class Main : IMod
         {
             tutorial.StepId = parsedStepId;
             sourceSignals.Add("LazyText[...] fallback");
+        }
+
+        if (tutorial.InstructionTextKey == null)
+        {
+            tutorial.InstructionTextKey = tutorial.StepId;
+        }
+
+        if (TryResolveLocalizedText(builtText, localizationResolver, out string resolvedInstructionText))
+        {
+            tutorial.InstructionText = resolvedInstructionText;
+            sourceSignals.Add("Core.Localization.IText.Build(StringBuilder, GlobalLocalizationManager.Resolver, DefaultTextStyleProvider.Instance)");
         }
 
         if (TryExtractTutorialProgress(
@@ -660,6 +685,8 @@ public class Main : IMod
         tutorial.Available =
             tutorial.StepId != null ||
             tutorial.InstructionLazyText != null ||
+            tutorial.InstructionTextKey != null ||
+            tutorial.InstructionText != null ||
             tutorial.ProgressCurrent.HasValue ||
             tutorial.ProgressRequired.HasValue;
         tutorial.SourceSignal = sourceSignals.Count == 0 ? null : string.Join("; ", sourceSignals);
@@ -916,10 +943,12 @@ public class Main : IMod
         return TryGetNonEmptyString(target, out string targetText) ? targetText : null;
     }
 
-    private LearningAvailableToolsSurface ProbeAvailableTools()
+    private LearningAvailableToolsSurface ProbeAvailableTools(
+        object playerInteraction,
+        object placementInitiatorRegistry,
+        object localizationResolver)
     {
         LearningAvailableToolsSurface tools = LearningAvailableToolsSurface.AttemptedUnavailable();
-        object playerInteraction = TryGetPlayerInteractionOrchestrator();
         if (playerInteraction == null)
         {
             return tools;
@@ -932,8 +961,8 @@ public class Main : IMod
             return tools;
         }
 
-        List<object> elements = new List<object>();
-        if (!TryCollectToolbarElements(rootElement, elements, MaxToolbarElements))
+        List<ToolbarElementSnapshot> elements = new List<ToolbarElementSnapshot>();
+        if (!TryCollectToolbarElements(rootElement, elements, new List<int>(), MaxToolbarElements))
         {
             return tools;
         }
@@ -941,13 +970,18 @@ public class Main : IMod
         List<LearningToolItem> items = new List<LearningToolItem>();
         for (int i = 0; i < elements.Count && items.Count < MaxAvailableToolItems; i++)
         {
-            object element = elements[i];
+            object element = elements[i].Element;
             if (!IsAvailableToolbarCandidate(element))
             {
                 continue;
             }
 
-            items.Add(BuildAvailableToolItem(element));
+            items.Add(BuildAvailableToolItem(
+                element,
+                toolbarIndex: items.Count,
+                toolbarPath: FormatToolbarPath(elements[i].Path),
+                placementInitiatorRegistry: placementInitiatorRegistry,
+                localizationResolver: localizationResolver));
         }
 
         tools.Available = items.Count > 0;
@@ -977,6 +1011,29 @@ public class Main : IMod
         return GameSessionPlayerInteractionOrchestratorField.GetValue(currentSubOrchestrator);
     }
 
+    private object TryGetLocalizationResolver()
+    {
+        object currentSubOrchestrator = TryGetCurrentSubOrchestrator();
+        if (currentSubOrchestrator == null)
+        {
+            return null;
+        }
+
+        if (GameSessionLocalizationManagerField == null)
+        {
+            GameSessionLocalizationManagerField = currentSubOrchestrator.GetType().GetField(
+                "LocalizationManager",
+                BindingFlags.NonPublic | BindingFlags.Instance);
+            if (GameSessionLocalizationManagerField == null)
+            {
+                return null;
+            }
+        }
+
+        object localizationManager = GameSessionLocalizationManagerField.GetValue(currentSubOrchestrator);
+        return TryGetPropertyValue(localizationManager, "Resolver");
+    }
+
     private object TryGetToolbarModel(object playerInteraction)
     {
         if (playerInteraction == null)
@@ -998,7 +1055,32 @@ public class Main : IMod
         return PlayerInteractionToolbarField.GetValue(playerInteraction);
     }
 
-    private static bool TryCollectToolbarElements(object element, List<object> elements, int maxElements)
+    private object TryGetPlacementInitiatorRegistry(object playerInteraction)
+    {
+        if (playerInteraction == null)
+        {
+            return null;
+        }
+
+        if (PlayerInteractionPlacementInitiatorRegistryField == null)
+        {
+            PlayerInteractionPlacementInitiatorRegistryField = playerInteraction.GetType().GetField(
+                "PlacementInitiatorRegistry",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            if (PlayerInteractionPlacementInitiatorRegistryField == null)
+            {
+                return null;
+            }
+        }
+
+        return PlayerInteractionPlacementInitiatorRegistryField.GetValue(playerInteraction);
+    }
+
+    private static bool TryCollectToolbarElements(
+        object element,
+        List<ToolbarElementSnapshot> elements,
+        List<int> path,
+        int maxElements)
     {
         if (element == null)
         {
@@ -1010,7 +1092,11 @@ public class Main : IMod
             return false;
         }
 
-        elements.Add(element);
+        elements.Add(new ToolbarElementSnapshot
+        {
+            Element = element,
+            Path = path.ToArray()
+        });
 
         object children = TryInvokeParameterlessMethod(element, "GetChildren") ??
                           TryGetPropertyValue(element, "Children");
@@ -1019,12 +1105,17 @@ public class Main : IMod
             return true;
         }
 
+        int childIndex = 0;
         foreach (object child in enumerable)
         {
-            if (!TryCollectToolbarElements(child, elements, maxElements))
+            path.Add(childIndex);
+            if (!TryCollectToolbarElements(child, elements, path, maxElements))
             {
                 return false;
             }
+
+            path.RemoveAt(path.Count - 1);
+            childIndex++;
         }
 
         return true;
@@ -1057,21 +1148,39 @@ public class Main : IMod
         return typeName != "RootToolbarElement";
     }
 
-    private static LearningToolItem BuildAvailableToolItem(object element)
+    private static LearningToolItem BuildAvailableToolItem(
+        object element,
+        int toolbarIndex,
+        string toolbarPath,
+        object placementInitiatorRegistry,
+        object localizationResolver)
     {
         string typeName = element?.GetType().FullName;
         string titleLazyText = TryReadToolbarTitleLazyText(element);
-        string definitionId = TryReadToolbarDefinitionId(element);
-        string key = FirstNonEmpty(definitionId, titleLazyText, typeName);
+        string labelKey = TryGetLazyTextKey(titleLazyText);
+        string contentKey = TryExtractContentKeyFromLabelKey(labelKey);
+        string definitionId = TryReadToolbarDefinitionId(element, labelKey);
+        object placementInitiator = TryGetPropertyValue(element, "PlacementInitiator") ??
+                                    TryGetFieldValueRecursive(element, "<PlacementInitiator>k__BackingField");
+        string placementInitiatorId = TryResolvePlacementInitiatorId(placementInitiatorRegistry, placementInitiator);
+        string label = TryResolveToolbarLabel(element, localizationResolver);
 
         return new LearningToolItem
         {
             Slot = null,
-            Key = key,
+            Key = null,
+            Label = label,
+            LabelKey = labelKey,
             TitleLazyText = titleLazyText,
             DefinitionId = definitionId,
+            PlacementInitiatorId = placementInitiatorId,
+            BuildingOrToolKey = placementInitiatorId,
+            ContentKey = contentKey,
+            ToolbarIndex = toolbarIndex,
+            ToolbarPath = toolbarPath,
             TypeName = typeName,
-            SourceSignal = "Game.Orchestration.PlayerInteractionOrchestrator.Toolbar.RootElement.GetChildren().PresentationData"
+            SourceSignal = "Game.Orchestration.PlayerInteractionOrchestrator.Toolbar.RootElement.GetChildren().PresentationData; " +
+                           "PlayerInteractionOrchestrator.PlacementInitiatorRegistry.Serial(PlacementInitiatorId)"
         };
     }
 
@@ -1082,24 +1191,190 @@ public class Main : IMod
         return TryGetNonEmptyString(title, out string titleText) ? titleText : null;
     }
 
-    private static string TryReadToolbarDefinitionId(object element)
+    private static string TryReadToolbarDefinitionId(object element, string labelKey)
     {
-        object entityType = TryGetPropertyValue(element, "EntityType") ??
-                            TryGetFieldValueRecursive(element, "<EntityType>k__BackingField");
-        if (TryGetNonEmptyString(entityType, out string entityTypeText))
+        string definitionFromLabel = TryExtractDefinitionIdFromLabelKey(labelKey);
+        if (!string.IsNullOrWhiteSpace(definitionFromLabel))
         {
-            return entityTypeText;
+            return definitionFromLabel;
         }
 
         object placementInitiator = TryGetPropertyValue(element, "PlacementInitiator") ??
                                     TryGetFieldValueRecursive(element, "<PlacementInitiator>k__BackingField");
-        if (TryGetNonEmptyString(placementInitiator, out string placementInitiatorText))
+        if (TryReadDefinitionIdFromPlacementInitiator(placementInitiator, out string definitionId))
         {
-            return placementInitiatorText;
+            return definitionId;
         }
 
         object blueprintEntry = TryGetFieldValueRecursive(element, "BlueprintEntry");
-        return TryGetNonEmptyString(blueprintEntry, out string blueprintEntryText) ? blueprintEntryText : null;
+        if (TryGetNonEmptyString(blueprintEntry, out string blueprintEntryText))
+        {
+            return blueprintEntryText;
+        }
+
+        object entityType = TryGetPropertyValue(element, "EntityType") ??
+                            TryGetFieldValueRecursive(element, "<EntityType>k__BackingField");
+        return TryGetNonEmptyString(entityType, out string entityTypeText) ? entityTypeText : null;
+    }
+
+    private static string TryResolveToolbarLabel(object element, object localizationResolver)
+    {
+        object presentationData = TryGetPropertyValue(element, "PresentationData");
+        object title = TryGetPropertyValue(presentationData, "Title");
+        return TryResolveLocalizedText(title, localizationResolver, out string label) ? label : null;
+    }
+
+    private static string TryResolvePlacementInitiatorId(object registry, object placementInitiator)
+    {
+        if (registry == null || placementInitiator == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            object placementInitiatorIds = TryGetFieldValueRecursive(registry, "PlacementInitiatorIds");
+            if (!(placementInitiatorIds is IDictionary idMap) ||
+                !idMap.Contains(placementInitiator))
+            {
+                return null;
+            }
+
+            object runtimeId = idMap[placementInitiator];
+            object serial = TryInvokeMethod(registry, "Serial", runtimeId);
+            if (TryReadSerializedPlacerId(serial, out string serializedId))
+            {
+                return serializedId;
+            }
+
+            return TryGetNonEmptyString(serial, out string serialText) ? serialText : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool TryReadDefinitionIdFromPlacementInitiator(object placementInitiator, out string definitionId)
+    {
+        definitionId = null;
+        object placer = TryGetFieldValueRecursive(placementInitiator, "Placer");
+        object placerData = TryGetPropertyValue(placer, "PlacerData") ??
+                            TryGetFieldValueRecursive(placer, "<PlacerData>k__BackingField");
+        object definition = TryGetFieldValueRecursive(placerData, "Definition") ??
+                            TryGetPropertyValue(placerData, "Definition");
+        object id = TryGetPropertyValue(definition, "Id") ??
+                    TryGetFieldValueRecursive(definition, "<Id>k__BackingField") ??
+                    TryGetFieldValueRecursive(definition, "Id");
+        if (TryGetNonEmptyString(id, out definitionId))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string FormatToolbarPath(IReadOnlyList<int> path)
+    {
+        if (path == null || path.Count == 0)
+        {
+            return "root";
+        }
+
+        StringBuilder builder = new StringBuilder("root");
+        for (int i = 0; i < path.Count; i++)
+        {
+            builder.Append("/");
+            builder.Append(path[i].ToString(CultureInfo.InvariantCulture));
+        }
+
+        return builder.ToString();
+    }
+
+    private static string TryGetLazyTextKey(string lazyText)
+    {
+        return TryParseLazyTextKey(lazyText, out string key) ? key : null;
+    }
+
+    private static string TryExtractContentKeyFromLabelKey(string labelKey)
+    {
+        if (string.IsNullOrWhiteSpace(labelKey))
+        {
+            return null;
+        }
+
+        const string titleSuffix = ".title";
+        const string descriptionSuffix = ".description";
+        if (labelKey.EndsWith(titleSuffix, StringComparison.Ordinal))
+        {
+            return labelKey.Substring(0, labelKey.Length - titleSuffix.Length);
+        }
+
+        if (labelKey.EndsWith(descriptionSuffix, StringComparison.Ordinal))
+        {
+            return labelKey.Substring(0, labelKey.Length - descriptionSuffix.Length);
+        }
+
+        return labelKey;
+    }
+
+    private static string TryExtractDefinitionIdFromLabelKey(string labelKey)
+    {
+        string contentKey = TryExtractContentKeyFromLabelKey(labelKey);
+        if (string.IsNullOrWhiteSpace(contentKey))
+        {
+            return null;
+        }
+
+        int separatorIndex = contentKey.LastIndexOf('.');
+        if (separatorIndex < 0 || separatorIndex >= contentKey.Length - 1)
+        {
+            return contentKey;
+        }
+
+        return contentKey.Substring(separatorIndex + 1);
+    }
+
+    private static void ConnectHighlightTargetsToAvailableTools(
+        LearningHighlightTargetsSurface highlightTargets,
+        LearningAvailableToolsSurface availableTools)
+    {
+        if (highlightTargets == null || highlightTargets.Items == null ||
+            availableTools == null || availableTools.Items == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < highlightTargets.Items.Count; i++)
+        {
+            LearningHighlightTargetItem target = highlightTargets.Items[i];
+            if (string.IsNullOrWhiteSpace(target.TargetKey))
+            {
+                continue;
+            }
+
+            bool matched = false;
+            for (int j = 0; j < availableTools.Items.Count; j++)
+            {
+                LearningToolItem tool = availableTools.Items[j];
+                if (target.TargetKey != tool.BuildingOrToolKey &&
+                    target.TargetKey != tool.PlacementInitiatorId)
+                {
+                    continue;
+                }
+
+                target.MatchesAvailableTool = true;
+                target.MatchingToolIndex = j;
+                target.TargetLabel = tool.Label;
+                matched = true;
+                break;
+            }
+
+            if (!matched)
+            {
+                target.MatchesAvailableTool = false;
+            }
+        }
     }
 
     private static string DetermineLearningSurfaceStatus(LearningSurfaceStatus learningSurface)
@@ -1173,19 +1448,6 @@ public class Main : IMod
 
         key = trimmed.Substring(prefix.Length, trimmed.Length - prefix.Length - suffix.Length);
         return !string.IsNullOrWhiteSpace(key);
-    }
-
-    private static string FirstNonEmpty(params string[] values)
-    {
-        for (int i = 0; i < values.Length; i++)
-        {
-            if (!string.IsNullOrWhiteSpace(values[i]))
-            {
-                return values[i];
-            }
-        }
-
-        return null;
     }
 
     private static bool TryGetIntProperty(object target, string propertyName, out int value)
@@ -1351,6 +1613,178 @@ public class Main : IMod
         {
             return null;
         }
+    }
+
+    private static object TryInvokeMethod(object target, string methodName, params object[] args)
+    {
+        if (target == null)
+        {
+            return null;
+        }
+
+        if (args == null)
+        {
+            args = new object[0];
+        }
+
+        try
+        {
+            MethodInfo[] methods = target.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance);
+            for (int i = 0; i < methods.Length; i++)
+            {
+                MethodInfo method = methods[i];
+                if (method.Name != methodName)
+                {
+                    continue;
+                }
+
+                ParameterInfo[] parameters = method.GetParameters();
+                if (parameters.Length != args.Length ||
+                    !AreMethodArgumentsCompatible(parameters, args))
+                {
+                    continue;
+                }
+
+                return method.Invoke(target, args);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+
+        return null;
+    }
+
+    private static bool AreMethodArgumentsCompatible(ParameterInfo[] parameters, object[] args)
+    {
+        for (int i = 0; i < parameters.Length; i++)
+        {
+            object arg = args[i];
+            Type parameterType = parameters[i].ParameterType;
+            if (arg == null)
+            {
+                if (parameterType.IsValueType && Nullable.GetUnderlyingType(parameterType) == null)
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (!parameterType.IsInstanceOfType(arg))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryResolveLocalizedText(object text, object localizationResolver, out string resolvedText)
+    {
+        resolvedText = null;
+        if (text == null || localizationResolver == null)
+        {
+            return false;
+        }
+
+        object styleProvider = TryGetDefaultTextStyleProvider();
+        if (styleProvider == null)
+        {
+            return false;
+        }
+
+        try
+        {
+            StringBuilder builder = new StringBuilder();
+            MethodInfo[] methods = text.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance);
+            for (int i = 0; i < methods.Length; i++)
+            {
+                MethodInfo method = methods[i];
+                if (method.Name != "Build")
+                {
+                    continue;
+                }
+
+                ParameterInfo[] parameters = method.GetParameters();
+                if (parameters.Length != 3 ||
+                    !parameters[0].ParameterType.IsAssignableFrom(typeof(StringBuilder)) ||
+                    !parameters[1].ParameterType.IsInstanceOfType(localizationResolver) ||
+                    !parameters[2].ParameterType.IsInstanceOfType(styleProvider))
+                {
+                    continue;
+                }
+
+                object result = method.Invoke(text, new[] { builder, localizationResolver, styleProvider });
+                if (TryGetNonEmptyString(builder, out resolvedText))
+                {
+                    return true;
+                }
+
+                if (TryGetNonEmptyString(result, out resolvedText))
+                {
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            resolvedText = null;
+            return false;
+        }
+
+        return false;
+    }
+
+    private static object TryGetDefaultTextStyleProvider()
+    {
+        try
+        {
+            Type type = ResolveLoadedType(
+                "Core.Localization.DefaultTextStyleProvider",
+                "Core.Localization");
+            if (type == null)
+            {
+                return null;
+            }
+
+            FieldInfo instanceField = type.GetField(
+                "Instance",
+                BindingFlags.Public | BindingFlags.Static);
+            if (instanceField != null)
+            {
+                return instanceField.GetValue(null);
+            }
+
+            PropertyInfo instanceProperty = type.GetProperty(
+                "Instance",
+                BindingFlags.Public | BindingFlags.Static);
+            return instanceProperty == null ? null : instanceProperty.GetValue(null, null);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool TryReadSerializedPlacerId(object serial, out string id)
+    {
+        id = null;
+        if (serial == null)
+        {
+            return false;
+        }
+
+        object value = TryGetPropertyValue(serial, "Id") ??
+                       TryGetFieldValueRecursive(serial, "Id") ??
+                       TryGetFieldValueRecursive(serial, "<Id>k__BackingField");
+        if (TryGetNonEmptyString(value, out id))
+        {
+            return true;
+        }
+
+        return TryGetNonEmptyString(serial, out id);
     }
 
     private static bool TryGetNonEmptyString(object value, out string text)
@@ -1593,10 +2027,19 @@ public class Main : IMod
         {
             AddDiagnostic(warnings, LearningSurfaceTutorialUnavailableWarning);
         }
-        else if (learningSurface.Tutorial.ProgressCurrent == null ||
-                 learningSurface.Tutorial.ProgressRequired == null)
+        else
         {
-            AddDiagnostic(warnings, TutorialProgressUnavailableWarning);
+            if (learningSurface.Tutorial.ProgressCurrent == null ||
+                learningSurface.Tutorial.ProgressRequired == null)
+            {
+                AddDiagnostic(warnings, TutorialProgressUnavailableWarning);
+            }
+
+            if (!string.IsNullOrWhiteSpace(learningSurface.Tutorial.InstructionTextKey) &&
+                string.IsNullOrWhiteSpace(learningSurface.Tutorial.InstructionText))
+            {
+                AddDiagnostic(warnings, LocalizationResolutionUnavailableWarning);
+            }
         }
 
         if (learningSurface.HighlightTargets == null || !learningSurface.HighlightTargets.Available)
@@ -1607,6 +2050,59 @@ public class Main : IMod
         if (learningSurface.AvailableTools == null || !learningSurface.AvailableTools.Available)
         {
             AddDiagnostic(warnings, AvailableToolsUnavailableWarning);
+        }
+        else
+        {
+            IReadOnlyList<LearningToolItem> toolItems = learningSurface.AvailableTools.Items;
+            if (toolItems != null)
+            {
+                for (int i = 0; i < toolItems.Count; i++)
+                {
+                    LearningToolItem tool = toolItems[i];
+                    if (tool == null)
+                    {
+                        continue;
+                    }
+
+                    if (tool.Slot == null || string.IsNullOrWhiteSpace(tool.Key))
+                    {
+                        AddDiagnostic(warnings, HotbarSlotUnavailableWarning);
+                    }
+
+                    if (string.IsNullOrWhiteSpace(tool.DefinitionId) ||
+                        tool.DefinitionId == "Building")
+                    {
+                        AddDiagnostic(warnings, ToolDefinitionIdGenericWarning);
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(tool.LabelKey) &&
+                        string.IsNullOrWhiteSpace(tool.Label))
+                    {
+                        AddDiagnostic(warnings, LocalizationResolutionUnavailableWarning);
+                    }
+                }
+            }
+        }
+
+        if (learningSurface.HighlightTargets != null &&
+            learningSurface.HighlightTargets.Available &&
+            learningSurface.AvailableTools != null &&
+            learningSurface.AvailableTools.Available)
+        {
+            IReadOnlyList<LearningHighlightTargetItem> targetItems = learningSurface.HighlightTargets.Items;
+            if (targetItems != null)
+            {
+                for (int i = 0; i < targetItems.Count; i++)
+                {
+                    LearningHighlightTargetItem target = targetItems[i];
+                    if (target != null &&
+                        !string.IsNullOrWhiteSpace(target.TargetKey) &&
+                        target.MatchesAvailableTool != true)
+                    {
+                        AddDiagnostic(warnings, HighlightToolMatchUnavailableWarning);
+                    }
+                }
+            }
         }
 
         return warnings;
@@ -1884,6 +2380,7 @@ internal sealed class LearningTutorialSurface
     public string StepId;
     public string InstructionLazyText;
     public string InstructionText;
+    public string InstructionTextKey;
     public int? ProgressCurrent;
     public int? ProgressRequired;
     public string SourceSignal;
@@ -1896,6 +2393,7 @@ internal sealed class LearningTutorialSurface
             StepId = null,
             InstructionLazyText = null,
             InstructionText = null,
+            InstructionTextKey = null,
             ProgressCurrent = null,
             ProgressRequired = null,
             SourceSignal = null
@@ -1924,6 +2422,9 @@ internal sealed class LearningHighlightTargetItem
 {
     public string TypeName;
     public string TargetKey;
+    public string TargetLabel;
+    public bool? MatchesAvailableTool;
+    public int? MatchingToolIndex;
     public int? CellCount;
     public string Bounds;
     public string SourceSignal;
@@ -1960,10 +2461,23 @@ internal sealed class LearningToolItem
 {
     public int? Slot;
     public string Key;
+    public string Label;
+    public string LabelKey;
     public string TitleLazyText;
     public string DefinitionId;
+    public string PlacementInitiatorId;
+    public string BuildingOrToolKey;
+    public string ContentKey;
+    public int? ToolbarIndex;
+    public string ToolbarPath;
     public string TypeName;
     public string SourceSignal;
+}
+
+internal sealed class ToolbarElementSnapshot
+{
+    public object Element;
+    public int[] Path;
 }
 
 internal static class HeartbeatJson
@@ -1997,7 +2511,7 @@ internal static class HeartbeatJson
 
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"0.5\",");
+        json.AppendLine("  \"schema_version\": \"0.6\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -2094,6 +2608,7 @@ internal static class HeartbeatJson
         AppendNullableStringProperty(json, "      ", "step_id", tutorial.StepId, trailingComma: true);
         AppendNullableStringProperty(json, "      ", "instruction_lazy_text", tutorial.InstructionLazyText, trailingComma: true);
         AppendNullableStringProperty(json, "      ", "instruction_text", tutorial.InstructionText, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "instruction_text_key", tutorial.InstructionTextKey, trailingComma: true);
         AppendNullableIntProperty(json, "      ", "progress_current", tutorial.ProgressCurrent, trailingComma: true);
         AppendNullableIntProperty(json, "      ", "progress_required", tutorial.ProgressRequired, trailingComma: true);
         AppendNullableStringProperty(json, "      ", "source_signal", tutorial.SourceSignal, trailingComma: false);
@@ -2138,6 +2653,9 @@ internal static class HeartbeatJson
             json.AppendLine("        {");
             AppendNullableStringProperty(json, "          ", "type_name", item.TypeName, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "target_key", item.TargetKey, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "target_label", item.TargetLabel, trailingComma: true);
+            AppendNullableBoolProperty(json, "          ", "matches_available_tool", item.MatchesAvailableTool, trailingComma: true);
+            AppendNullableIntProperty(json, "          ", "matching_tool_index", item.MatchingToolIndex, trailingComma: true);
             AppendNullableIntProperty(json, "          ", "cell_count", item.CellCount, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "bounds", item.Bounds, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "source_signal", item.SourceSignal, trailingComma: false);
@@ -2184,8 +2702,15 @@ internal static class HeartbeatJson
             json.AppendLine("        {");
             AppendNullableIntProperty(json, "          ", "slot", item.Slot, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "key", item.Key, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "label", item.Label, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "label_key", item.LabelKey, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "title_lazy_text", item.TitleLazyText, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "definition_id", item.DefinitionId, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "placement_initiator_id", item.PlacementInitiatorId, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "building_or_tool_key", item.BuildingOrToolKey, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "content_key", item.ContentKey, trailingComma: true);
+            AppendNullableIntProperty(json, "          ", "toolbar_index", item.ToolbarIndex, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "toolbar_path", item.ToolbarPath, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "type_name", item.TypeName, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "source_signal", item.SourceSignal, trailingComma: false);
             json.Append("        }");
@@ -2322,6 +2847,33 @@ internal static class HeartbeatJson
         if (value.HasValue)
         {
             json.Append(value.Value.ToString(CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            json.Append("null");
+        }
+
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendNullableBoolProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        bool? value,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (value.HasValue)
+        {
+            AppendJsonBool(json, value.Value);
         }
         else
         {
