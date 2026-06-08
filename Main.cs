@@ -37,6 +37,7 @@ public class Main : IMod
     private const string HighlightGeometrySingleTargetInferredWarning = "highlight_geometry_single_target_inferred";
     private const string PreviousObservationUnavailableWarning = "previous_observation_unavailable";
     private const string TraceResetOnNonGameplayWarning = "trace_reset_on_non_gameplay";
+    private const string TraceResetOnDataUnavailableWarning = "trace_reset_on_observation_data_unavailable";
     private const string SpriteInputHintExtractedWarning = "sprite_input_hint_extracted";
     private const int MaxTutorialExecutors = 32;
     private const int MaxNestedStringBinders = 8;
@@ -47,6 +48,7 @@ public class Main : IMod
     private const int MaxRecentObservationEvents = 10;
     private const int MaxToolbarElements = 200;
     private const int MaxAvailableToolItems = 32;
+    private const int MaxPlacedBuildingItems = 32;
 
     private readonly ILogger Logger;
     private readonly List<string> DiagnosticErrors = new List<string>();
@@ -77,6 +79,8 @@ public class Main : IMod
     private string LastProbeStatus = RuntimeProbeStatus.NotChecked;
     private ObservationSnapshot PreviousObservation;
     private readonly List<ObservationTraceEvent> RecentObservationEvents = new List<ObservationTraceEvent>();
+    private int ObservationTraceEpoch = 1;
+    private bool ObservationTraceStarted;
     private float SecondsUntilNextHeartbeat = HeartbeatIntervalSeconds;
     private int ExportTick;
 
@@ -224,6 +228,7 @@ public class Main : IMod
             LogReconnaissanceStatus(reconnaissance);
             LearningSurfaceStatus learningSurface = ProbeLearningSurface(Runtime);
             LogLearningSurfaceStatus(learningSurface);
+            PlacedBuildingsSurface placedBuildings = ProbePlacedBuildings(Runtime, learningSurface);
             ObservationTraceStatus observationTrace = ProbeObservationTrace(Runtime, reconnaissance, learningSurface);
 
             string exportDirectory = Path.GetDirectoryName(ExportPath);
@@ -238,6 +243,7 @@ public class Main : IMod
                 runtime: Runtime,
                 reconnaissance: reconnaissance,
                 learningSurface: learningSurface,
+                placedBuildings: placedBuildings,
                 observationTrace: observationTrace,
                 errors: DiagnosticErrors,
                 warnings: BuildHeartbeatWarnings(Runtime, reconnaissance, learningSurface, observationTrace));
@@ -510,6 +516,277 @@ public class Main : IMod
 
         summary.Available = !string.IsNullOrWhiteSpace(summary.TypeName);
         return summary;
+    }
+
+    private PlacedBuildingsSurface ProbePlacedBuildings(
+        RuntimeStatus runtime,
+        LearningSurfaceStatus learningSurface)
+    {
+        if (runtime == null || !runtime.GameplaySessionDetected)
+        {
+            return PlacedBuildingsSurface.SkippedNotInGameplay();
+        }
+
+        PlacedBuildingsSurface placedBuildings = PlacedBuildingsSurface.AttemptedStatus();
+        try
+        {
+            object map = TryGetCurrentMapHandle();
+            if (map == null)
+            {
+                return placedBuildings;
+            }
+
+            if (TryGetIntProperty(map, "BuildingCount", out int buildingCount))
+            {
+                placedBuildings.Count = buildingCount;
+            }
+
+            object buildings = TryGetPropertyValue(map, "Buildings");
+            if (!(buildings is IEnumerable enumerable))
+            {
+                placedBuildings.Available = placedBuildings.Count.HasValue;
+                placedBuildings.Status = placedBuildings.Count.HasValue
+                    ? PlacedBuildingsStatusValues.CountOnly
+                    : PlacedBuildingsStatusValues.Unavailable;
+                return placedBuildings;
+            }
+
+            List<PlacedBuildingItem> items = new List<PlacedBuildingItem>();
+            int observedCount = 0;
+            bool truncated = false;
+            foreach (object building in enumerable)
+            {
+                observedCount++;
+                if (items.Count < MaxPlacedBuildingItems)
+                {
+                    items.Add(BuildPlacedBuildingItem(building, items.Count, learningSurface));
+                    continue;
+                }
+
+                truncated = true;
+                break;
+            }
+
+            if (!placedBuildings.Count.HasValue && !truncated)
+            {
+                placedBuildings.Count = observedCount;
+            }
+
+            if (placedBuildings.Count.HasValue &&
+                placedBuildings.Count.Value > MaxPlacedBuildingItems)
+            {
+                truncated = true;
+            }
+
+            placedBuildings.Available = true;
+            placedBuildings.Items = items;
+            placedBuildings.Status = truncated
+                ? PlacedBuildingsStatusValues.Partial
+                : PlacedBuildingsStatusValues.Available;
+            placedBuildings.SourceSignal = "Game.Core.Map.Model.IMapModel.BuildingCount; IMapModel.Buildings";
+            return placedBuildings;
+        }
+        catch (Exception ex)
+        {
+            placedBuildings.Status = PlacedBuildingsStatusValues.Failed;
+            placedBuildings.Available = false;
+            placedBuildings.Items = new List<PlacedBuildingItem>();
+            AddDiagnosticError($"placed_buildings_probe_failed:{ex.GetType().Name}:{ex.Message}");
+            return placedBuildings;
+        }
+    }
+
+    private static PlacedBuildingItem BuildPlacedBuildingItem(
+        object building,
+        int index,
+        LearningSurfaceStatus learningSurface)
+    {
+        object definition = TryGetPropertyValue(building, "Definition") ??
+                            TryGetFieldValueRecursive(building, "<Definition>k__BackingField") ??
+                            TryGetFieldValueRecursive(building, "Definition");
+        string definitionId = TryReadStableId(definition);
+        string variantId = TryReadVariantId(definition);
+        object transform = TryGetPropertyValue(building, "Transform") ??
+                           TryGetFieldValueRecursive(building, "<Transform>k__BackingField") ??
+                           TryGetFieldValueRecursive(building, "Transform");
+        PlacedBuildingToolMatch toolMatch = MatchPlacedBuildingToCurrentTutorialTool(
+            definitionId,
+            variantId,
+            learningSurface);
+
+        return new PlacedBuildingItem
+        {
+            Index = index,
+            TypeName = building?.GetType().FullName,
+            DefinitionId = definitionId,
+            VariantId = variantId,
+            Label = toolMatch.Label,
+            TransformPosition = BuildPlacedBuildingPosition(transform),
+            Orientation = BuildPlacedBuildingOrientation(transform),
+            MatchesCurrentTutorialTool = toolMatch.Matched,
+            MatchingToolIndex = toolMatch.MatchingToolIndex,
+            MatchingToolKey = toolMatch.MatchingToolKey,
+            SourceSignal = "Game.Core.Map.Model.IMapModel.Buildings -> BuildingModel.Definition/Transform"
+        };
+    }
+
+    private static string TryReadStableId(object value)
+    {
+        object id = TryGetPropertyValue(value, "Id") ??
+                    TryGetFieldValueRecursive(value, "Id") ??
+                    TryGetFieldValueRecursive(value, "<Id>k__BackingField");
+        if (TryGetNonEmptyString(id, out string idText))
+        {
+            return idText;
+        }
+
+        return TryGetNonEmptyString(value, out string valueText) ? valueText : null;
+    }
+
+    private static string TryReadVariantId(object definition)
+    {
+        object variant = TryGetPropertyValue(definition, "VariantId") ??
+                         TryGetFieldValueRecursive(definition, "VariantId") ??
+                         TryGetFieldValueRecursive(definition, "<VariantId>k__BackingField") ??
+                         TryGetPropertyValue(definition, "Variant") ??
+                         TryGetFieldValueRecursive(definition, "Variant");
+        return TryReadStableId(variant);
+    }
+
+    private static PlacedBuildingPosition BuildPlacedBuildingPosition(object transform)
+    {
+        if (!TryReadTransformCell(
+                transform,
+                "Game.Core.Map.Model.BuildingModel.Transform.Position",
+                out HighlightTargetCell cell))
+        {
+            return PlacedBuildingPosition.Unavailable();
+        }
+
+        return new PlacedBuildingPosition
+        {
+            Available = true,
+            X = cell.X,
+            Y = cell.Y,
+            Z = cell.Z,
+            CoordinateSpace = cell.CoordinateSpace,
+            SourceSignal = cell.SourceSignal
+        };
+    }
+
+    private static PlacedBuildingOrientation BuildPlacedBuildingOrientation(object transform)
+    {
+        object rotation = TryGetFieldValueRecursive(transform, "Rotation") ??
+                          TryGetPropertyValue(transform, "Rotation");
+        if (rotation == null)
+        {
+            return PlacedBuildingOrientation.Unavailable();
+        }
+
+        string raw = TryGetNonEmptyString(rotation, out string rawText) ? rawText : null;
+        object value = TryGetPropertyValue(rotation, "Value") ??
+                       TryGetFieldValueRecursive(rotation, "Value") ??
+                       TryGetFieldValueRecursive(rotation, "<Value>k__BackingField");
+        string normalized = TryGetNonEmptyString(value, out string valueText) ? valueText : raw;
+        return new PlacedBuildingOrientation
+        {
+            Available = !string.IsNullOrWhiteSpace(raw) || !string.IsNullOrWhiteSpace(normalized),
+            Value = normalized,
+            Raw = raw,
+            SourceSignal = "Game.Core.Map.Model.BuildingModel.Transform.Rotation"
+        };
+    }
+
+    private static PlacedBuildingToolMatch MatchPlacedBuildingToCurrentTutorialTool(
+        string definitionId,
+        string variantId,
+        LearningSurfaceStatus learningSurface)
+    {
+        if (learningSurface?.HighlightTargets?.Items == null ||
+            learningSurface.AvailableTools?.Items == null)
+        {
+            return PlacedBuildingToolMatch.None();
+        }
+
+        IReadOnlyList<LearningToolItem> tools = learningSurface.AvailableTools.Items;
+        IReadOnlyList<LearningHighlightTargetItem> targets = learningSurface.HighlightTargets.Items;
+        for (int i = 0; i < targets.Count; i++)
+        {
+            LearningHighlightTargetItem target = targets[i];
+            if (target == null ||
+                target.MatchesAvailableTool != true ||
+                !target.MatchingToolIndex.HasValue ||
+                target.MatchingToolIndex.Value < 0 ||
+                target.MatchingToolIndex.Value >= tools.Count)
+            {
+                continue;
+            }
+
+            int toolIndex = target.MatchingToolIndex.Value;
+            LearningToolItem tool = tools[toolIndex];
+            if (!DoesPlacedBuildingMatchTool(definitionId, variantId, tool, out string matchingToolKey))
+            {
+                continue;
+            }
+
+            return new PlacedBuildingToolMatch
+            {
+                Matched = true,
+                MatchingToolIndex = toolIndex,
+                MatchingToolKey = matchingToolKey,
+                Label = tool.Label
+            };
+        }
+
+        return PlacedBuildingToolMatch.None();
+    }
+
+    private static bool DoesPlacedBuildingMatchTool(
+        string definitionId,
+        string variantId,
+        LearningToolItem tool,
+        out string matchingToolKey)
+    {
+        matchingToolKey = null;
+        if (tool == null)
+        {
+            return false;
+        }
+
+        string[] buildingSignals =
+        {
+            definitionId,
+            variantId
+        };
+        string[] toolSignals =
+        {
+            tool.DefinitionId,
+            tool.PlacementInitiatorId,
+            tool.BuildingOrToolKey,
+            tool.ContentKey
+        };
+
+        for (int i = 0; i < buildingSignals.Length; i++)
+        {
+            if (string.IsNullOrWhiteSpace(buildingSignals[i]))
+            {
+                continue;
+            }
+
+            for (int j = 0; j < toolSignals.Length; j++)
+            {
+                if (string.IsNullOrWhiteSpace(toolSignals[j]) ||
+                    !ArePlacementKeysRelated(buildingSignals[i], toolSignals[j]))
+                {
+                    continue;
+                }
+
+                matchingToolKey = toolSignals[j];
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static TutorialOrObjectiveRecon ProbeTutorialOrObjective(object tutorialManager)
@@ -2190,16 +2467,20 @@ public class Main : IMod
             if (runtime == null || !runtime.GameplaySessionDetected)
             {
                 List<string> notes = new List<string>();
-                if (PreviousObservation != null || RecentObservationEvents.Count > 0)
+                if (PreviousObservation != null)
                 {
-                    notes.Add(TraceResetOnNonGameplayWarning);
+                    return ResetObservationTrace(
+                        reason: "gameplay_session_ended",
+                        current: ObservationSnapshot.Empty(ExportTick),
+                        previous: PreviousObservation,
+                        notes: new List<string> { TraceResetOnNonGameplayWarning });
                 }
 
-                PreviousObservation = null;
-                RecentObservationEvents.Clear();
                 return ObservationTraceStatus.NotAvailable(
                     tick: ExportTick,
                     previousTick: null,
+                    traceEpoch: ObservationTraceEpoch,
+                    resetReason: null,
                     current: ObservationSnapshot.Empty(ExportTick),
                     previous: null,
                     notes: notes,
@@ -2211,21 +2492,57 @@ public class Main : IMod
                 reconnaissance: reconnaissance,
                 learningSurface: learningSurface);
             ObservationSnapshot previous = PreviousObservation;
-            if (previous == null)
+            if (IsObservationSnapshotUnavailable(current))
             {
-                PreviousObservation = current;
+                string resetReason = "observation_data_unavailable";
+                if (previous != null)
+                {
+                    return ResetObservationTrace(
+                        reason: resetReason,
+                        current: current,
+                        previous: previous,
+                        notes: new List<string> { TraceResetOnDataUnavailableWarning });
+                }
+
                 return ObservationTraceStatus.NotAvailable(
                     tick: ExportTick,
                     previousTick: null,
+                    traceEpoch: ObservationTraceEpoch,
+                    resetReason: resetReason,
+                    current: current,
+                    previous: null,
+                    notes: new List<string> { TraceResetOnDataUnavailableWarning },
+                    recentEvents: RecentObservationEvents);
+            }
+
+            if (previous == null)
+            {
+                PreviousObservation = current;
+                string resetReason = ObservationTraceStarted ? "first_observation_after_reset" : "mod_started";
+                ObservationTraceStarted = true;
+                return ObservationTraceStatus.NotAvailable(
+                    tick: ExportTick,
+                    previousTick: null,
+                    traceEpoch: ObservationTraceEpoch,
+                    resetReason: resetReason,
                     current: current,
                     previous: null,
                     notes: new List<string> { PreviousObservationUnavailableWarning },
                     recentEvents: RecentObservationEvents);
             }
 
+            if (DidObservationSessionReset(previous, current, out string sessionResetReason))
+            {
+                return ResetObservationTrace(
+                    reason: sessionResetReason,
+                    current: current,
+                    previous: previous,
+                    notes: new List<string> { TraceResetOnDataUnavailableWarning });
+            }
+
             ObservationTraceDelta delta = BuildObservationTraceDelta(previous, current);
             ObservationTraceOutcome outcome = ClassifyObservationOutcome(delta, previous, current);
-            List<ObservationTraceEvent> newEvents = BuildObservationTraceEvents(ExportTick, delta, previous, current);
+            List<ObservationTraceEvent> newEvents = BuildObservationTraceEvents(ExportTick, delta, previous, current, outcome);
             for (int i = 0; i < newEvents.Count; i++)
             {
                 AddRecentObservationEvent(newEvents[i]);
@@ -2237,6 +2554,8 @@ public class Main : IMod
                 Available = true,
                 Tick = ExportTick,
                 PreviousTick = previous.Tick,
+                TraceEpoch = ObservationTraceEpoch,
+                ResetReason = null,
                 Current = current,
                 Previous = previous,
                 Delta = delta,
@@ -2249,11 +2568,81 @@ public class Main : IMod
             return ObservationTraceStatus.NotAvailable(
                 tick: ExportTick,
                 previousTick: PreviousObservation?.Tick,
+                traceEpoch: ObservationTraceEpoch,
+                resetReason: "observation_trace_failed",
                 current: ObservationSnapshot.Empty(ExportTick),
                 previous: PreviousObservation,
                 notes: new List<string> { "observation_trace_failed" },
                 recentEvents: RecentObservationEvents);
         }
+    }
+
+    private ObservationTraceStatus ResetObservationTrace(
+        string reason,
+        ObservationSnapshot current,
+        ObservationSnapshot previous,
+        IReadOnlyList<string> notes)
+    {
+        ObservationTraceEpoch++;
+        PreviousObservation = null;
+        RecentObservationEvents.Clear();
+        AddRecentObservationEvent(ObservationTraceEvent.ResetEvent(ExportTick, reason, ObservationTraceEpoch));
+        return ObservationTraceStatus.NotAvailable(
+            tick: ExportTick,
+            previousTick: previous?.Tick,
+            traceEpoch: ObservationTraceEpoch,
+            resetReason: reason,
+            current: current,
+            previous: previous,
+            notes: notes,
+            recentEvents: RecentObservationEvents);
+    }
+
+    private static bool IsObservationSnapshotUnavailable(ObservationSnapshot snapshot)
+    {
+        return snapshot == null || !snapshot.BuildingCount.HasValue;
+    }
+
+    private static bool DidObservationSessionReset(
+        ObservationSnapshot previous,
+        ObservationSnapshot current,
+        out string resetReason)
+    {
+        resetReason = null;
+        if (previous == null || current == null)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(previous.TutorialStepId) &&
+            string.IsNullOrWhiteSpace(current.TutorialStepId))
+        {
+            resetReason = "tutorial_step_unavailable_after_available";
+            return true;
+        }
+
+        if (previous.BuildingCount.HasValue && !current.BuildingCount.HasValue)
+        {
+            resetReason = "map_building_count_unavailable_after_available";
+            return true;
+        }
+
+        bool buildingCountDropped =
+            previous.BuildingCount.HasValue &&
+            current.BuildingCount.HasValue &&
+            current.BuildingCount.Value < previous.BuildingCount.Value;
+        bool progressMovedBackward =
+            previous.ProgressCurrent.HasValue &&
+            current.ProgressCurrent.HasValue &&
+            current.ProgressCurrent.Value < previous.ProgressCurrent.Value;
+        if (buildingCountDropped &&
+            (progressMovedBackward || !StringEquals(previous.TutorialStepId, current.TutorialStepId)))
+        {
+            resetReason = "possible_save_or_session_transition";
+            return true;
+        }
+
+        return false;
     }
 
     private static ObservationSnapshot BuildObservationSnapshot(
@@ -2413,7 +2802,8 @@ public class Main : IMod
         int tick,
         ObservationTraceDelta delta,
         ObservationSnapshot previous,
-        ObservationSnapshot current)
+        ObservationSnapshot current,
+        ObservationTraceOutcome outcome)
     {
         List<ObservationTraceEvent> events = new List<ObservationTraceEvent>();
         if (delta == null)
@@ -2458,6 +2848,18 @@ public class Main : IMod
                 previous.HighlightTargetCount,
                 current.HighlightTargetCount,
                 delta.HighlightTargetCountDelta));
+        }
+
+        if (outcome != null &&
+            outcome.Classified &&
+            !string.Equals(outcome.Kind, ObservationOutcomeKinds.None, StringComparison.Ordinal))
+        {
+            events.Add(ObservationTraceEvent.OutcomeEvent(
+                tick,
+                outcome,
+                previous,
+                current,
+                delta));
         }
 
         return events;
@@ -3551,7 +3953,8 @@ public class Main : IMod
         {
             string note = observationTrace.Outcome.Notes[i];
             if (note == PreviousObservationUnavailableWarning ||
-                note == TraceResetOnNonGameplayWarning)
+                note == TraceResetOnNonGameplayWarning ||
+                note == TraceResetOnDataUnavailableWarning)
             {
                 AddDiagnostic(warnings, note);
             }
@@ -4003,6 +4406,8 @@ internal sealed class ObservationTraceStatus
     public bool Available;
     public int Tick;
     public int? PreviousTick;
+    public int TraceEpoch;
+    public string ResetReason;
     public ObservationSnapshot Current;
     public ObservationSnapshot Previous;
     public ObservationTraceDelta Delta;
@@ -4012,6 +4417,8 @@ internal sealed class ObservationTraceStatus
     public static ObservationTraceStatus NotAvailable(
         int tick,
         int? previousTick,
+        int traceEpoch,
+        string resetReason,
         ObservationSnapshot current,
         ObservationSnapshot previous,
         IReadOnlyList<string> notes,
@@ -4022,6 +4429,8 @@ internal sealed class ObservationTraceStatus
             Available = false,
             Tick = tick,
             PreviousTick = previousTick,
+            TraceEpoch = traceEpoch,
+            ResetReason = resetReason,
             Current = current ?? ObservationSnapshot.Empty(tick),
             Previous = previous,
             Delta = ObservationTraceDelta.Empty(),
@@ -4135,6 +4544,14 @@ internal sealed class ObservationTraceEvent
     public string FromString;
     public string ToStringValue;
     public int? Delta;
+    public string OutcomeKind;
+    public string Confidence;
+    public string PreviousTutorialStepId;
+    public string CurrentTutorialStepId;
+    public int? ProgressDelta;
+    public int? BuildingCountDelta;
+    public string ResetReason;
+    public int? TraceEpoch;
 
     public static ObservationTraceEvent IntEvent(
         int tick,
@@ -4151,7 +4568,15 @@ internal sealed class ObservationTraceEvent
             ToInt = to,
             FromString = null,
             ToStringValue = null,
-            Delta = delta
+            Delta = delta,
+            OutcomeKind = null,
+            Confidence = null,
+            PreviousTutorialStepId = null,
+            CurrentTutorialStepId = null,
+            ProgressDelta = null,
+            BuildingCountDelta = null,
+            ResetReason = null,
+            TraceEpoch = null
         };
     }
 
@@ -4169,7 +4594,67 @@ internal sealed class ObservationTraceEvent
             ToInt = null,
             FromString = from,
             ToStringValue = to,
-            Delta = null
+            Delta = null,
+            OutcomeKind = null,
+            Confidence = null,
+            PreviousTutorialStepId = null,
+            CurrentTutorialStepId = null,
+            ProgressDelta = null,
+            BuildingCountDelta = null,
+            ResetReason = null,
+            TraceEpoch = null
+        };
+    }
+
+    public static ObservationTraceEvent OutcomeEvent(
+        int tick,
+        ObservationTraceOutcome outcome,
+        ObservationSnapshot previous,
+        ObservationSnapshot current,
+        ObservationTraceDelta delta)
+    {
+        return new ObservationTraceEvent
+        {
+            Tick = tick,
+            Kind = "outcome_classified",
+            FromInt = null,
+            ToInt = null,
+            FromString = null,
+            ToStringValue = null,
+            Delta = null,
+            OutcomeKind = outcome?.Kind,
+            Confidence = outcome?.Confidence,
+            PreviousTutorialStepId = previous?.TutorialStepId,
+            CurrentTutorialStepId = current?.TutorialStepId,
+            ProgressDelta = delta?.ProgressDelta,
+            BuildingCountDelta = delta?.BuildingCountDelta,
+            ResetReason = null,
+            TraceEpoch = null
+        };
+    }
+
+    public static ObservationTraceEvent ResetEvent(
+        int tick,
+        string reason,
+        int traceEpoch)
+    {
+        return new ObservationTraceEvent
+        {
+            Tick = tick,
+            Kind = "trace_reset",
+            FromInt = null,
+            ToInt = null,
+            FromString = null,
+            ToStringValue = null,
+            Delta = null,
+            OutcomeKind = null,
+            Confidence = null,
+            PreviousTutorialStepId = null,
+            CurrentTutorialStepId = null,
+            ProgressDelta = null,
+            BuildingCountDelta = null,
+            ResetReason = reason,
+            TraceEpoch = traceEpoch
         };
     }
 }
@@ -4225,6 +4710,150 @@ internal sealed class LearningToolItem
     public string SourceSignal;
 }
 
+internal static class PlacedBuildingsStatusValues
+{
+    public const string NotAttempted = "not_attempted";
+    public const string SkippedNotInGameplay = "skipped_not_in_gameplay";
+    public const string Unavailable = "unavailable";
+    public const string CountOnly = "count_only";
+    public const string Partial = "partial";
+    public const string Available = "available";
+    public const string Failed = "failed";
+}
+
+internal sealed class PlacedBuildingsSurface
+{
+    public bool Attempted;
+    public bool GatedByGameplaySession;
+    public bool Available;
+    public string Status;
+    public int? Count;
+    public int MaxItems;
+    public IReadOnlyList<PlacedBuildingItem> Items;
+    public string SourceSignal;
+
+    public static PlacedBuildingsSurface NotAttempted()
+    {
+        return new PlacedBuildingsSurface
+        {
+            Attempted = false,
+            GatedByGameplaySession = true,
+            Available = false,
+            Status = PlacedBuildingsStatusValues.NotAttempted,
+            Count = null,
+            MaxItems = 32,
+            Items = new List<PlacedBuildingItem>(),
+            SourceSignal = null
+        };
+    }
+
+    public static PlacedBuildingsSurface SkippedNotInGameplay()
+    {
+        return new PlacedBuildingsSurface
+        {
+            Attempted = false,
+            GatedByGameplaySession = true,
+            Available = false,
+            Status = PlacedBuildingsStatusValues.SkippedNotInGameplay,
+            Count = null,
+            MaxItems = 32,
+            Items = new List<PlacedBuildingItem>(),
+            SourceSignal = null
+        };
+    }
+
+    public static PlacedBuildingsSurface AttemptedStatus()
+    {
+        return new PlacedBuildingsSurface
+        {
+            Attempted = true,
+            GatedByGameplaySession = true,
+            Available = false,
+            Status = PlacedBuildingsStatusValues.Unavailable,
+            Count = null,
+            MaxItems = 32,
+            Items = new List<PlacedBuildingItem>(),
+            SourceSignal = null
+        };
+    }
+}
+
+internal sealed class PlacedBuildingItem
+{
+    public int Index;
+    public string TypeName;
+    public string DefinitionId;
+    public string VariantId;
+    public string Label;
+    public PlacedBuildingPosition TransformPosition;
+    public PlacedBuildingOrientation Orientation;
+    public bool MatchesCurrentTutorialTool;
+    public int? MatchingToolIndex;
+    public string MatchingToolKey;
+    public string SourceSignal;
+}
+
+internal sealed class PlacedBuildingPosition
+{
+    public bool Available;
+    public int? X;
+    public int? Y;
+    public int? Z;
+    public string CoordinateSpace;
+    public string SourceSignal;
+
+    public static PlacedBuildingPosition Unavailable()
+    {
+        return new PlacedBuildingPosition
+        {
+            Available = false,
+            X = null,
+            Y = null,
+            Z = null,
+            CoordinateSpace = null,
+            SourceSignal = null
+        };
+    }
+}
+
+internal sealed class PlacedBuildingOrientation
+{
+    public bool Available;
+    public string Value;
+    public string Raw;
+    public string SourceSignal;
+
+    public static PlacedBuildingOrientation Unavailable()
+    {
+        return new PlacedBuildingOrientation
+        {
+            Available = false,
+            Value = null,
+            Raw = null,
+            SourceSignal = null
+        };
+    }
+}
+
+internal sealed class PlacedBuildingToolMatch
+{
+    public bool Matched;
+    public int? MatchingToolIndex;
+    public string MatchingToolKey;
+    public string Label;
+
+    public static PlacedBuildingToolMatch None()
+    {
+        return new PlacedBuildingToolMatch
+        {
+            Matched = false,
+            MatchingToolIndex = null,
+            MatchingToolKey = null,
+            Label = null
+        };
+    }
+}
+
 internal sealed class ToolbarElementSnapshot
 {
     public object Element;
@@ -4247,6 +4876,7 @@ internal static class HeartbeatJson
         RuntimeStatus runtime,
         ReconnaissanceStatus reconnaissance,
         LearningSurfaceStatus learningSurface,
+        PlacedBuildingsSurface placedBuildings,
         ObservationTraceStatus observationTrace,
         IReadOnlyList<string> errors,
         IReadOnlyList<string> warnings)
@@ -4261,11 +4891,18 @@ internal static class HeartbeatJson
             learningSurface = LearningSurfaceStatus.NotAttemptedStatus();
         }
 
+        if (placedBuildings == null)
+        {
+            placedBuildings = PlacedBuildingsSurface.NotAttempted();
+        }
+
         if (observationTrace == null)
         {
             observationTrace = ObservationTraceStatus.NotAvailable(
                 tick: exportTick,
                 previousTick: null,
+                traceEpoch: 1,
+                resetReason: "observation_trace_not_attempted",
                 current: ObservationSnapshot.Empty(exportTick),
                 previous: null,
                 notes: new List<string> { "observation_trace_not_attempted" },
@@ -4274,7 +4911,7 @@ internal static class HeartbeatJson
 
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"0.9\",");
+        json.AppendLine("  \"schema_version\": \"1.0\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -4311,6 +4948,8 @@ internal static class HeartbeatJson
         AppendReconnaissance(json, reconnaissance);
         json.AppendLine(",");
         AppendLearningSurface(json, learningSurface);
+        json.AppendLine(",");
+        AppendPlacedBuildings(json, placedBuildings);
         json.AppendLine(",");
         AppendObservationTrace(json, observationTrace);
         json.AppendLine(",");
@@ -4396,12 +5035,145 @@ internal static class HeartbeatJson
         json.Append("  }");
     }
 
+    private static void AppendPlacedBuildings(StringBuilder json, PlacedBuildingsSurface placedBuildings)
+    {
+        if (placedBuildings == null)
+        {
+            placedBuildings = PlacedBuildingsSurface.NotAttempted();
+        }
+
+        json.AppendLine("  \"placed_buildings\": {");
+        AppendJsonBoolProperty(json, "    ", "attempted", placedBuildings.Attempted, trailingComma: true);
+        AppendJsonBoolProperty(json, "    ", "gated_by_gameplay_session", placedBuildings.GatedByGameplaySession, trailingComma: true);
+        AppendJsonBoolProperty(json, "    ", "available", placedBuildings.Available, trailingComma: true);
+        AppendJsonStringProperty(json, "    ", "status", placedBuildings.Status, trailingComma: true);
+        AppendNullableIntProperty(json, "    ", "count", placedBuildings.Count, trailingComma: true);
+        AppendJsonIntProperty(json, "    ", "max_items", placedBuildings.MaxItems, trailingComma: true);
+        AppendPlacedBuildingItemsProperty(json, placedBuildings.Items, trailingComma: true);
+        AppendNullableStringProperty(json, "    ", "source_signal", placedBuildings.SourceSignal, trailingComma: false);
+        json.Append("  }");
+    }
+
+    private static void AppendPlacedBuildingItemsProperty(
+        StringBuilder json,
+        IReadOnlyList<PlacedBuildingItem> items,
+        bool trailingComma)
+    {
+        json.Append("    \"items\": ");
+        if (items == null || items.Count == 0)
+        {
+            json.Append("[]");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("[");
+        for (int i = 0; i < items.Count; i++)
+        {
+            PlacedBuildingItem item = items[i];
+            json.AppendLine("      {");
+            AppendJsonIntProperty(json, "        ", "index", item.Index, trailingComma: true);
+            AppendNullableStringProperty(json, "        ", "type_name", item.TypeName, trailingComma: true);
+            AppendNullableStringProperty(json, "        ", "definition_id", item.DefinitionId, trailingComma: true);
+            AppendNullableStringProperty(json, "        ", "variant_id", item.VariantId, trailingComma: true);
+            AppendNullableStringProperty(json, "        ", "label", item.Label, trailingComma: true);
+            AppendPlacedBuildingPositionProperty(json, "        ", "transform_position", item.TransformPosition, trailingComma: true);
+            AppendPlacedBuildingOrientationProperty(json, "        ", "orientation", item.Orientation, trailingComma: true);
+            AppendJsonBoolProperty(json, "        ", "matches_current_tutorial_tool", item.MatchesCurrentTutorialTool, trailingComma: true);
+            AppendNullableIntProperty(json, "        ", "matching_tool_index", item.MatchingToolIndex, trailingComma: true);
+            AppendNullableStringProperty(json, "        ", "matching_tool_key", item.MatchingToolKey, trailingComma: true);
+            AppendNullableStringProperty(json, "        ", "source_signal", item.SourceSignal, trailingComma: false);
+            json.Append("      }");
+            if (i < items.Count - 1)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+        }
+
+        json.Append("    ]");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendPlacedBuildingPositionProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        PlacedBuildingPosition position,
+        bool trailingComma)
+    {
+        if (position == null)
+        {
+            position = PlacedBuildingPosition.Unavailable();
+        }
+
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.AppendLine(": {");
+        AppendJsonBoolProperty(json, indent + "  ", "available", position.Available, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "x", position.X, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "y", position.Y, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "z", position.Z, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "coordinate_space", position.CoordinateSpace, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "source_signal", position.SourceSignal, trailingComma: false);
+        json.Append(indent);
+        json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendPlacedBuildingOrientationProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        PlacedBuildingOrientation orientation,
+        bool trailingComma)
+    {
+        if (orientation == null)
+        {
+            orientation = PlacedBuildingOrientation.Unavailable();
+        }
+
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.AppendLine(": {");
+        AppendJsonBoolProperty(json, indent + "  ", "available", orientation.Available, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "value", orientation.Value, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "raw", orientation.Raw, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "source_signal", orientation.SourceSignal, trailingComma: false);
+        json.Append(indent);
+        json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
     private static void AppendObservationTrace(StringBuilder json, ObservationTraceStatus trace)
     {
         json.AppendLine("  \"observation_trace\": {");
         AppendJsonBoolProperty(json, "    ", "available", trace.Available, trailingComma: true);
         AppendJsonIntProperty(json, "    ", "tick", trace.Tick, trailingComma: true);
         AppendNullableIntProperty(json, "    ", "previous_tick", trace.PreviousTick, trailingComma: true);
+        AppendJsonIntProperty(json, "    ", "trace_epoch", trace.TraceEpoch, trailingComma: true);
+        AppendNullableStringProperty(json, "    ", "reset_reason", trace.ResetReason, trailingComma: true);
         AppendObservationSnapshotProperty(json, "    ", "current", trace.Current, trailingComma: true);
         AppendObservationSnapshotProperty(json, "    ", "previous", trace.Previous, trailingComma: true);
         AppendObservationDeltaProperty(json, "    ", "delta", trace.Delta, trailingComma: true);
@@ -4558,7 +5330,30 @@ internal static class HeartbeatJson
                 traceEvent.ToInt,
                 traceEvent.ToStringValue,
                 trailingComma: true);
-            AppendNullableIntProperty(json, indent + "    ", "delta", traceEvent.Delta, trailingComma: false);
+            AppendNullableIntProperty(json, indent + "    ", "delta", traceEvent.Delta, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "outcome_kind", traceEvent.OutcomeKind, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "confidence", traceEvent.Confidence, trailingComma: true);
+            AppendNullableStringProperty(
+                json,
+                indent + "    ",
+                "previous_tutorial_step_id",
+                traceEvent.PreviousTutorialStepId,
+                trailingComma: true);
+            AppendNullableStringProperty(
+                json,
+                indent + "    ",
+                "current_tutorial_step_id",
+                traceEvent.CurrentTutorialStepId,
+                trailingComma: true);
+            AppendNullableIntProperty(json, indent + "    ", "progress_delta", traceEvent.ProgressDelta, trailingComma: true);
+            AppendNullableIntProperty(
+                json,
+                indent + "    ",
+                "building_count_delta",
+                traceEvent.BuildingCountDelta,
+                trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "reset_reason", traceEvent.ResetReason, trailingComma: true);
+            AppendNullableIntProperty(json, indent + "    ", "trace_epoch", traceEvent.TraceEpoch, trailingComma: false);
             json.Append(indent);
             json.Append("  }");
             if (i < events.Count - 1)
