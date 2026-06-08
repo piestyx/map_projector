@@ -35,12 +35,16 @@ public class Main : IMod
     private const string HighlightCellsTruncatedWarning = "highlight_cells_truncated";
     private const string HighlightCoordinateSpaceUnknownWarning = "highlight_coordinate_space_unknown";
     private const string HighlightGeometrySingleTargetInferredWarning = "highlight_geometry_single_target_inferred";
+    private const string PreviousObservationUnavailableWarning = "previous_observation_unavailable";
+    private const string TraceResetOnNonGameplayWarning = "trace_reset_on_non_gameplay";
+    private const string SpriteInputHintExtractedWarning = "sprite_input_hint_extracted";
     private const int MaxTutorialExecutors = 32;
     private const int MaxNestedStringBinders = 8;
     private const int MaxHighlightTargetItems = 16;
     private const int MaxHighlightTargetCountProbe = 1000;
     private const int MaxHighlightGeometryProbeItems = 128;
     private const int MaxHighlightGeometryCells = 32;
+    private const int MaxRecentObservationEvents = 10;
     private const int MaxToolbarElements = 200;
     private const int MaxAvailableToolItems = 32;
 
@@ -71,6 +75,8 @@ public class Main : IMod
     private DateTime LastFailureLogUtc = DateTime.MinValue;
     private RuntimeStatus Runtime = RuntimeStatus.NotChecked();
     private string LastProbeStatus = RuntimeProbeStatus.NotChecked;
+    private ObservationSnapshot PreviousObservation;
+    private readonly List<ObservationTraceEvent> RecentObservationEvents = new List<ObservationTraceEvent>();
     private float SecondsUntilNextHeartbeat = HeartbeatIntervalSeconds;
     private int ExportTick;
 
@@ -211,12 +217,14 @@ public class Main : IMod
 
         try
         {
+            DateTime exportedAtUtc = DateTime.UtcNow;
             Runtime = ProbeRuntimeStatus();
             LogRuntimeStatusTransition(Runtime);
             ReconnaissanceStatus reconnaissance = ProbeReconnaissance(Runtime);
             LogReconnaissanceStatus(reconnaissance);
             LearningSurfaceStatus learningSurface = ProbeLearningSurface(Runtime);
             LogLearningSurfaceStatus(learningSurface);
+            ObservationTraceStatus observationTrace = ProbeObservationTrace(Runtime, reconnaissance, learningSurface);
 
             string exportDirectory = Path.GetDirectoryName(ExportPath);
             if (!string.IsNullOrWhiteSpace(exportDirectory))
@@ -226,12 +234,13 @@ public class Main : IMod
 
             string json = HeartbeatJson.Serialize(
                 exportTick: ExportTick,
-                exportedAtUtc: DateTime.UtcNow,
+                exportedAtUtc: exportedAtUtc,
                 runtime: Runtime,
                 reconnaissance: reconnaissance,
                 learningSurface: learningSurface,
+                observationTrace: observationTrace,
                 errors: DiagnosticErrors,
-                warnings: BuildHeartbeatWarnings(Runtime, reconnaissance, learningSurface));
+                warnings: BuildHeartbeatWarnings(Runtime, reconnaissance, learningSurface, observationTrace));
 
             File.WriteAllText(ExportPath, json, Encoding.UTF8);
 
@@ -677,7 +686,10 @@ public class Main : IMod
         if (TryResolveLocalizedText(builtText, localizationResolver, out string resolvedInstructionText))
         {
             tutorial.InstructionText = resolvedInstructionText;
-            tutorial.InstructionTextPlain = NormalizeRichTextPlain(resolvedInstructionText);
+            tutorial.InstructionTextPlain = NormalizeRichTextPlain(
+                resolvedInstructionText,
+                out IReadOnlyList<InputHintSurface> inputHints);
+            tutorial.InputHints = inputHints;
             sourceSignals.Add("Core.Localization.IText.Build(StringBuilder, GlobalLocalizationManager.Resolver, DefaultTextStyleProvider.Instance)");
         }
 
@@ -2168,6 +2180,324 @@ public class Main : IMod
             : LearningSurfaceStatusValues.Partial;
     }
 
+    private ObservationTraceStatus ProbeObservationTrace(
+        RuntimeStatus runtime,
+        ReconnaissanceStatus reconnaissance,
+        LearningSurfaceStatus learningSurface)
+    {
+        try
+        {
+            if (runtime == null || !runtime.GameplaySessionDetected)
+            {
+                List<string> notes = new List<string>();
+                if (PreviousObservation != null || RecentObservationEvents.Count > 0)
+                {
+                    notes.Add(TraceResetOnNonGameplayWarning);
+                }
+
+                PreviousObservation = null;
+                RecentObservationEvents.Clear();
+                return ObservationTraceStatus.NotAvailable(
+                    tick: ExportTick,
+                    previousTick: null,
+                    current: ObservationSnapshot.Empty(ExportTick),
+                    previous: null,
+                    notes: notes,
+                    recentEvents: RecentObservationEvents);
+            }
+
+            ObservationSnapshot current = BuildObservationSnapshot(
+                tick: ExportTick,
+                reconnaissance: reconnaissance,
+                learningSurface: learningSurface);
+            ObservationSnapshot previous = PreviousObservation;
+            if (previous == null)
+            {
+                PreviousObservation = current;
+                return ObservationTraceStatus.NotAvailable(
+                    tick: ExportTick,
+                    previousTick: null,
+                    current: current,
+                    previous: null,
+                    notes: new List<string> { PreviousObservationUnavailableWarning },
+                    recentEvents: RecentObservationEvents);
+            }
+
+            ObservationTraceDelta delta = BuildObservationTraceDelta(previous, current);
+            ObservationTraceOutcome outcome = ClassifyObservationOutcome(delta, previous, current);
+            List<ObservationTraceEvent> newEvents = BuildObservationTraceEvents(ExportTick, delta, previous, current);
+            for (int i = 0; i < newEvents.Count; i++)
+            {
+                AddRecentObservationEvent(newEvents[i]);
+            }
+
+            PreviousObservation = current;
+            return new ObservationTraceStatus
+            {
+                Available = true,
+                Tick = ExportTick,
+                PreviousTick = previous.Tick,
+                Current = current,
+                Previous = previous,
+                Delta = delta,
+                Outcome = outcome,
+                RecentEvents = new List<ObservationTraceEvent>(RecentObservationEvents)
+            };
+        }
+        catch
+        {
+            return ObservationTraceStatus.NotAvailable(
+                tick: ExportTick,
+                previousTick: PreviousObservation?.Tick,
+                current: ObservationSnapshot.Empty(ExportTick),
+                previous: PreviousObservation,
+                notes: new List<string> { "observation_trace_failed" },
+                recentEvents: RecentObservationEvents);
+        }
+    }
+
+    private static ObservationSnapshot BuildObservationSnapshot(
+        int tick,
+        ReconnaissanceStatus reconnaissance,
+        LearningSurfaceStatus learningSurface)
+    {
+        LearningTutorialSurface tutorial = learningSurface?.Tutorial;
+        LearningHighlightTargetsSurface highlightTargets = learningSurface?.HighlightTargets;
+        MapSummaryRecon mapSummary = reconnaissance?.MapSummary;
+        return new ObservationSnapshot
+        {
+            Tick = tick,
+            TutorialStepId = tutorial?.StepId,
+            ProgressCurrent = tutorial?.ProgressCurrent,
+            ProgressRequired = tutorial?.ProgressRequired,
+            ProgressComplete = tutorial?.Progress?.Complete == true,
+            BuildingCount = mapSummary?.BuildingCount,
+            HighlightTargetCount = highlightTargets != null && highlightTargets.Available
+                ? highlightTargets.Count
+                : null
+        };
+    }
+
+    private static ObservationTraceDelta BuildObservationTraceDelta(
+        ObservationSnapshot previous,
+        ObservationSnapshot current)
+    {
+        int? progressDelta = ComputeNullableDelta(previous.ProgressCurrent, current.ProgressCurrent);
+        int? buildingCountDelta = ComputeNullableDelta(previous.BuildingCount, current.BuildingCount);
+        int? highlightTargetCountDelta = ComputeNullableDelta(previous.HighlightTargetCount, current.HighlightTargetCount);
+        return new ObservationTraceDelta
+        {
+            TutorialStepChanged = !StringEquals(previous.TutorialStepId, current.TutorialStepId),
+            PreviousTutorialStepId = previous.TutorialStepId,
+            CurrentTutorialStepId = current.TutorialStepId,
+            ProgressChanged = !NullableIntEquals(previous.ProgressCurrent, current.ProgressCurrent) ||
+                              !NullableIntEquals(previous.ProgressRequired, current.ProgressRequired),
+            ProgressDelta = progressDelta,
+            BuildingCountChanged = !NullableIntEquals(previous.BuildingCount, current.BuildingCount),
+            BuildingCountDelta = buildingCountDelta,
+            HighlightTargetCountChanged = !NullableIntEquals(previous.HighlightTargetCount, current.HighlightTargetCount),
+            HighlightTargetCountDelta = highlightTargetCountDelta
+        };
+    }
+
+    private static ObservationTraceOutcome ClassifyObservationOutcome(
+        ObservationTraceDelta delta,
+        ObservationSnapshot previous,
+        ObservationSnapshot current)
+    {
+        List<string> notes = new List<string>();
+        int progressDelta = delta.ProgressDelta ?? 0;
+        bool progressRequiredUnchanged = NullableIntEquals(previous.ProgressRequired, current.ProgressRequired);
+        if (delta.TutorialStepChanged &&
+            IsRecoveryLikeTutorialStep(current.TutorialStepId))
+        {
+            notes.Add("tutorial_step_changed_to_recovery_like_instruction");
+            return ObservationTraceOutcome.CreateClassified(
+                kind: ObservationOutcomeKinds.PossibleFailureOrRecovery,
+                confidence: "tutorial_recovery_step",
+                notes: notes);
+        }
+
+        if ((progressDelta > 0 &&
+             current.ProgressRequired.HasValue &&
+             current.ProgressCurrent.HasValue &&
+             current.ProgressCurrent.Value >= current.ProgressRequired.Value) ||
+            (!previous.ProgressComplete && current.ProgressComplete))
+        {
+            return ObservationTraceOutcome.CreateClassified(
+                kind: ObservationOutcomeKinds.TaskComplete,
+                confidence: "observed_progress_complete",
+                notes: notes);
+        }
+
+        if (progressDelta > 0 &&
+            progressRequiredUnchanged &&
+            current.ProgressCurrent.HasValue &&
+            current.ProgressRequired.HasValue &&
+            current.ProgressCurrent.Value < current.ProgressRequired.Value)
+        {
+            return ObservationTraceOutcome.CreateClassified(
+                kind: ObservationOutcomeKinds.PartialSuccess,
+                confidence: "observed_progress_delta",
+                notes: notes);
+        }
+
+        if (delta.BuildingCountChanged &&
+            !delta.ProgressChanged &&
+            !delta.TutorialStepChanged)
+        {
+            notes.Add("building_count_changed_without_progress_or_step_change");
+            return ObservationTraceOutcome.CreateClassified(
+                kind: ObservationOutcomeKinds.ManualStateChangeObserved,
+                confidence: "observed_building_count_delta",
+                notes: notes);
+        }
+
+        if (HasRelevantObservationChange(delta))
+        {
+            if (delta.ProgressChanged && !progressRequiredUnchanged)
+            {
+                notes.Add("progress_required_changed");
+            }
+
+            return ObservationTraceOutcome.CreateClassified(
+                kind: ObservationOutcomeKinds.UnknownChange,
+                confidence: "relevant_fields_changed",
+                notes: notes);
+        }
+
+        return ObservationTraceOutcome.Unclassified(
+            kind: ObservationOutcomeKinds.None,
+            confidence: "no_relevant_delta",
+            notes: notes);
+    }
+
+    private static bool IsRecoveryLikeTutorialStep(string stepId)
+    {
+        if (string.IsNullOrWhiteSpace(stepId))
+        {
+            return false;
+        }
+
+        string[] recoveryTokens =
+        {
+            "DeleteWrong",
+            "Wrong",
+            "Misaligned",
+            "Invalid",
+            "Delete",
+            "Fix"
+        };
+
+        for (int i = 0; i < recoveryTokens.Length; i++)
+        {
+            if (stepId.IndexOf(recoveryTokens[i], StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasRelevantObservationChange(ObservationTraceDelta delta)
+    {
+        return delta != null &&
+               (delta.TutorialStepChanged ||
+                delta.ProgressChanged ||
+                delta.BuildingCountChanged ||
+                delta.HighlightTargetCountChanged);
+    }
+
+    private static List<ObservationTraceEvent> BuildObservationTraceEvents(
+        int tick,
+        ObservationTraceDelta delta,
+        ObservationSnapshot previous,
+        ObservationSnapshot current)
+    {
+        List<ObservationTraceEvent> events = new List<ObservationTraceEvent>();
+        if (delta == null)
+        {
+            return events;
+        }
+
+        if (delta.TutorialStepChanged)
+        {
+            events.Add(ObservationTraceEvent.StringEvent(
+                tick,
+                "tutorial_step_changed",
+                previous.TutorialStepId,
+                current.TutorialStepId));
+        }
+
+        if (delta.ProgressChanged)
+        {
+            events.Add(ObservationTraceEvent.IntEvent(
+                tick,
+                "progress_changed",
+                previous.ProgressCurrent,
+                current.ProgressCurrent,
+                delta.ProgressDelta));
+        }
+
+        if (delta.BuildingCountChanged)
+        {
+            events.Add(ObservationTraceEvent.IntEvent(
+                tick,
+                "building_count_changed",
+                previous.BuildingCount,
+                current.BuildingCount,
+                delta.BuildingCountDelta));
+        }
+
+        if (delta.HighlightTargetCountChanged)
+        {
+            events.Add(ObservationTraceEvent.IntEvent(
+                tick,
+                "highlight_target_count_changed",
+                previous.HighlightTargetCount,
+                current.HighlightTargetCount,
+                delta.HighlightTargetCountDelta));
+        }
+
+        return events;
+    }
+
+    private void AddRecentObservationEvent(ObservationTraceEvent traceEvent)
+    {
+        if (traceEvent == null)
+        {
+            return;
+        }
+
+        RecentObservationEvents.Add(traceEvent);
+        while (RecentObservationEvents.Count > MaxRecentObservationEvents)
+        {
+            RecentObservationEvents.RemoveAt(0);
+        }
+    }
+
+    private static int? ComputeNullableDelta(int? previous, int? current)
+    {
+        if (!previous.HasValue || !current.HasValue)
+        {
+            return null;
+        }
+
+        return current.Value - previous.Value;
+    }
+
+    private static bool NullableIntEquals(int? left, int? right)
+    {
+        return left.HasValue == right.HasValue &&
+               (!left.HasValue || left.Value == right.Value);
+    }
+
+    private static bool StringEquals(string left, string right)
+    {
+        return string.Equals(left, right, StringComparison.Ordinal);
+    }
+
     private static string NormalizeTutorialStepId(string rawStepId)
     {
         if (string.IsNullOrWhiteSpace(rawStepId))
@@ -2573,21 +2903,27 @@ public class Main : IMod
         }
     }
 
-    private static string NormalizeRichTextPlain(string richText)
+    private static string NormalizeRichTextPlain(
+        string richText,
+        out IReadOnlyList<InputHintSurface> inputHints)
     {
+        inputHints = new List<InputHintSurface>();
         if (string.IsNullOrWhiteSpace(richText))
         {
             return null;
         }
 
-        string textWithoutMarkup = StripRichTextMarkup(richText);
+        string textWithoutMarkup = StripRichTextMarkup(richText, out inputHints);
         string normalized = NormalizeWhitespace(textWithoutMarkup);
         return string.IsNullOrWhiteSpace(normalized) ? null : normalized;
     }
 
-    private static string StripRichTextMarkup(string richText)
+    private static string StripRichTextMarkup(
+        string richText,
+        out IReadOnlyList<InputHintSurface> inputHints)
     {
         StringBuilder builder = new StringBuilder();
+        List<InputHintSurface> hints = new List<InputHintSurface>();
         int transparentColorDepth = 0;
         int i = 0;
         while (i < richText.Length)
@@ -2608,7 +2944,19 @@ public class Main : IMod
                 }
 
                 string tag = richText.Substring(i + 1, tagEnd - i - 1);
-                if (IsTransparentColorStartTag(tag))
+                if (IsSpriteTag(tag) &&
+                    transparentColorDepth == 0 &&
+                    TryExtractTagAttribute(tag, "name", out string spriteName))
+                {
+                    builder.Append(spriteName);
+                    hints.Add(new InputHintSurface
+                    {
+                        Kind = ClassifyInputHintKind(spriteName),
+                        Name = spriteName,
+                        Source = "sprite_tag"
+                    });
+                }
+                else if (IsTransparentColorStartTag(tag))
                 {
                     transparentColorDepth++;
                 }
@@ -2629,7 +2977,130 @@ public class Main : IMod
             i++;
         }
 
+        inputHints = hints;
         return builder.ToString();
+    }
+
+    private static bool IsSpriteTag(string tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag))
+        {
+            return false;
+        }
+
+        string trimmed = tag.Trim();
+        return trimmed.Equals("sprite", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.StartsWith("sprite ", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryExtractTagAttribute(string tag, string attributeName, out string value)
+    {
+        value = null;
+        if (string.IsNullOrWhiteSpace(tag) || string.IsNullOrWhiteSpace(attributeName))
+        {
+            return false;
+        }
+
+        int searchIndex = 0;
+        while (searchIndex < tag.Length)
+        {
+            int attributeIndex = tag.IndexOf(attributeName, searchIndex, StringComparison.OrdinalIgnoreCase);
+            if (attributeIndex < 0)
+            {
+                return false;
+            }
+
+            bool hasValidPrefix = attributeIndex == 0 ||
+                                  char.IsWhiteSpace(tag[attributeIndex - 1]);
+            int afterName = attributeIndex + attributeName.Length;
+            if (!hasValidPrefix || afterName >= tag.Length)
+            {
+                searchIndex = afterName;
+                continue;
+            }
+
+            while (afterName < tag.Length && char.IsWhiteSpace(tag[afterName]))
+            {
+                afterName++;
+            }
+
+            if (afterName >= tag.Length || tag[afterName] != '=')
+            {
+                searchIndex = afterName;
+                continue;
+            }
+
+            int valueStart = afterName + 1;
+            while (valueStart < tag.Length && char.IsWhiteSpace(tag[valueStart]))
+            {
+                valueStart++;
+            }
+
+            if (valueStart >= tag.Length)
+            {
+                return false;
+            }
+
+            char quote = tag[valueStart];
+            if (quote == '"' || quote == '\'')
+            {
+                int valueEnd = tag.IndexOf(quote, valueStart + 1);
+                if (valueEnd <= valueStart)
+                {
+                    return false;
+                }
+
+                value = tag.Substring(valueStart + 1, valueEnd - valueStart - 1).Trim();
+                return !string.IsNullOrWhiteSpace(value);
+            }
+
+            int unquotedEnd = valueStart;
+            while (unquotedEnd < tag.Length && !char.IsWhiteSpace(tag[unquotedEnd]))
+            {
+                unquotedEnd++;
+            }
+
+            value = tag.Substring(valueStart, unquotedEnd - valueStart).Trim();
+            return !string.IsNullOrWhiteSpace(value);
+        }
+
+        return false;
+    }
+
+    private static string ClassifyInputHintKind(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "unknown";
+        }
+
+        string normalized = name.ToLowerInvariant();
+        if (normalized.IndexOf("click", StringComparison.Ordinal) >= 0 ||
+            normalized.IndexOf("mouse", StringComparison.Ordinal) >= 0 ||
+            normalized.IndexOf("wheel", StringComparison.Ordinal) >= 0)
+        {
+            return "mouse";
+        }
+
+        if (normalized.IndexOf("key", StringComparison.Ordinal) >= 0 ||
+            normalized == "space" ||
+            normalized == "enter" ||
+            normalized == "return" ||
+            normalized == "esc" ||
+            normalized == "escape" ||
+            normalized == "shift" ||
+            normalized == "ctrl" ||
+            normalized == "control" ||
+            normalized == "alt" ||
+            normalized == "tab" ||
+            normalized == "delete" ||
+            normalized == "backspace" ||
+            normalized.Length == 1)
+        {
+            return "keyboard";
+        }
+
+        return "unknown";
     }
 
     private static bool IsTransparentColorStartTag(string tag)
@@ -2903,13 +3374,16 @@ public class Main : IMod
     private IReadOnlyList<string> BuildHeartbeatWarnings(
         RuntimeStatus runtime,
         ReconnaissanceStatus reconnaissance,
-        LearningSurfaceStatus learningSurface)
+        LearningSurfaceStatus learningSurface,
+        ObservationTraceStatus observationTrace)
     {
         List<string> warnings = new List<string>(DiagnosticWarnings);
         if (runtime.CurrentMapHandleAvailable && !runtime.GameplaySessionDetected)
         {
             AddDiagnostic(warnings, MapHandleOnlyWarning);
         }
+
+        AddObservationTraceWarnings(warnings, observationTrace);
 
         if (reconnaissance == null || !reconnaissance.Attempted)
         {
@@ -2958,6 +3432,12 @@ public class Main : IMod
                 string.IsNullOrWhiteSpace(learningSurface.Tutorial.InstructionText))
             {
                 AddDiagnostic(warnings, LocalizationResolutionUnavailableWarning);
+            }
+
+            if (learningSurface.Tutorial.InputHints != null &&
+                learningSurface.Tutorial.InputHints.Count > 0)
+            {
+                AddDiagnostic(warnings, SpriteInputHintExtractedWarning);
             }
         }
 
@@ -3054,6 +3534,28 @@ public class Main : IMod
         }
 
         return warnings;
+    }
+
+    private static void AddObservationTraceWarnings(
+        List<string> warnings,
+        ObservationTraceStatus observationTrace)
+    {
+        if (observationTrace == null ||
+            observationTrace.Outcome == null ||
+            observationTrace.Outcome.Notes == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < observationTrace.Outcome.Notes.Count; i++)
+        {
+            string note = observationTrace.Outcome.Notes[i];
+            if (note == PreviousObservationUnavailableWarning ||
+                note == TraceResetOnNonGameplayWarning)
+            {
+                AddDiagnostic(warnings, note);
+            }
+        }
     }
 
     private static void AddDiagnostic(List<string> diagnostics, string value)
@@ -3333,6 +3835,7 @@ internal sealed class LearningTutorialSurface
     public int? ProgressCurrent;
     public int? ProgressRequired;
     public LearningProgressSurface Progress;
+    public IReadOnlyList<InputHintSurface> InputHints;
     public string SourceSignal;
 
     public static LearningTutorialSurface Unavailable()
@@ -3348,9 +3851,17 @@ internal sealed class LearningTutorialSurface
             ProgressCurrent = null,
             ProgressRequired = null,
             Progress = LearningProgressSurface.Unavailable(),
+            InputHints = new List<InputHintSurface>(),
             SourceSignal = null
         };
     }
+}
+
+internal sealed class InputHintSurface
+{
+    public string Kind;
+    public string Name;
+    public string Source;
 }
 
 internal sealed class LearningProgressSurface
@@ -3477,6 +3988,192 @@ internal sealed class HighlightGeometryCandidate
     public string SourceSignal;
 }
 
+internal static class ObservationOutcomeKinds
+{
+    public const string None = "none";
+    public const string PartialSuccess = "partial_success";
+    public const string TaskComplete = "task_complete";
+    public const string PossibleFailureOrRecovery = "possible_failure_or_recovery";
+    public const string ManualStateChangeObserved = "manual_state_change_observed";
+    public const string UnknownChange = "unknown_change";
+}
+
+internal sealed class ObservationTraceStatus
+{
+    public bool Available;
+    public int Tick;
+    public int? PreviousTick;
+    public ObservationSnapshot Current;
+    public ObservationSnapshot Previous;
+    public ObservationTraceDelta Delta;
+    public ObservationTraceOutcome Outcome;
+    public IReadOnlyList<ObservationTraceEvent> RecentEvents;
+
+    public static ObservationTraceStatus NotAvailable(
+        int tick,
+        int? previousTick,
+        ObservationSnapshot current,
+        ObservationSnapshot previous,
+        IReadOnlyList<string> notes,
+        IReadOnlyList<ObservationTraceEvent> recentEvents)
+    {
+        return new ObservationTraceStatus
+        {
+            Available = false,
+            Tick = tick,
+            PreviousTick = previousTick,
+            Current = current ?? ObservationSnapshot.Empty(tick),
+            Previous = previous,
+            Delta = ObservationTraceDelta.Empty(),
+            Outcome = ObservationTraceOutcome.Unclassified(
+                kind: ObservationOutcomeKinds.None,
+                confidence: "not_available",
+                notes: notes),
+            RecentEvents = recentEvents == null
+                ? new List<ObservationTraceEvent>()
+                : new List<ObservationTraceEvent>(recentEvents)
+        };
+    }
+}
+
+internal sealed class ObservationSnapshot
+{
+    public int Tick;
+    public string TutorialStepId;
+    public int? ProgressCurrent;
+    public int? ProgressRequired;
+    public bool ProgressComplete;
+    public int? BuildingCount;
+    public int? HighlightTargetCount;
+
+    public static ObservationSnapshot Empty(int tick)
+    {
+        return new ObservationSnapshot
+        {
+            Tick = tick,
+            TutorialStepId = null,
+            ProgressCurrent = null,
+            ProgressRequired = null,
+            ProgressComplete = false,
+            BuildingCount = null,
+            HighlightTargetCount = null
+        };
+    }
+}
+
+internal sealed class ObservationTraceDelta
+{
+    public bool TutorialStepChanged;
+    public string PreviousTutorialStepId;
+    public string CurrentTutorialStepId;
+    public bool ProgressChanged;
+    public int? ProgressDelta;
+    public bool BuildingCountChanged;
+    public int? BuildingCountDelta;
+    public bool HighlightTargetCountChanged;
+    public int? HighlightTargetCountDelta;
+
+    public static ObservationTraceDelta Empty()
+    {
+        return new ObservationTraceDelta
+        {
+            TutorialStepChanged = false,
+            PreviousTutorialStepId = null,
+            CurrentTutorialStepId = null,
+            ProgressChanged = false,
+            ProgressDelta = null,
+            BuildingCountChanged = false,
+            BuildingCountDelta = null,
+            HighlightTargetCountChanged = false,
+            HighlightTargetCountDelta = null
+        };
+    }
+}
+
+internal sealed class ObservationTraceOutcome
+{
+    public bool Classified;
+    public string Kind;
+    public string Confidence;
+    public IReadOnlyList<string> Notes;
+
+    public static ObservationTraceOutcome CreateClassified(
+        string kind,
+        string confidence,
+        IReadOnlyList<string> notes)
+    {
+        return new ObservationTraceOutcome
+        {
+            Classified = true,
+            Kind = kind,
+            Confidence = confidence,
+            Notes = notes ?? new List<string>()
+        };
+    }
+
+    public static ObservationTraceOutcome Unclassified(
+        string kind,
+        string confidence,
+        IReadOnlyList<string> notes)
+    {
+        return new ObservationTraceOutcome
+        {
+            Classified = false,
+            Kind = kind,
+            Confidence = confidence,
+            Notes = notes ?? new List<string>()
+        };
+    }
+}
+
+internal sealed class ObservationTraceEvent
+{
+    public int Tick;
+    public string Kind;
+    public int? FromInt;
+    public int? ToInt;
+    public string FromString;
+    public string ToStringValue;
+    public int? Delta;
+
+    public static ObservationTraceEvent IntEvent(
+        int tick,
+        string kind,
+        int? from,
+        int? to,
+        int? delta)
+    {
+        return new ObservationTraceEvent
+        {
+            Tick = tick,
+            Kind = kind,
+            FromInt = from,
+            ToInt = to,
+            FromString = null,
+            ToStringValue = null,
+            Delta = delta
+        };
+    }
+
+    public static ObservationTraceEvent StringEvent(
+        int tick,
+        string kind,
+        string from,
+        string to)
+    {
+        return new ObservationTraceEvent
+        {
+            Tick = tick,
+            Kind = kind,
+            FromInt = null,
+            ToInt = null,
+            FromString = from,
+            ToStringValue = to,
+            Delta = null
+        };
+    }
+}
+
 internal sealed class LearningAvailableToolsSurface
 {
     public bool Attempted;
@@ -3550,6 +4247,7 @@ internal static class HeartbeatJson
         RuntimeStatus runtime,
         ReconnaissanceStatus reconnaissance,
         LearningSurfaceStatus learningSurface,
+        ObservationTraceStatus observationTrace,
         IReadOnlyList<string> errors,
         IReadOnlyList<string> warnings)
     {
@@ -3563,9 +4261,20 @@ internal static class HeartbeatJson
             learningSurface = LearningSurfaceStatus.NotAttemptedStatus();
         }
 
+        if (observationTrace == null)
+        {
+            observationTrace = ObservationTraceStatus.NotAvailable(
+                tick: exportTick,
+                previousTick: null,
+                current: ObservationSnapshot.Empty(exportTick),
+                previous: null,
+                notes: new List<string> { "observation_trace_not_attempted" },
+                recentEvents: new List<ObservationTraceEvent>());
+        }
+
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"0.8\",");
+        json.AppendLine("  \"schema_version\": \"0.9\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -3602,6 +4311,8 @@ internal static class HeartbeatJson
         AppendReconnaissance(json, reconnaissance);
         json.AppendLine(",");
         AppendLearningSurface(json, learningSurface);
+        json.AppendLine(",");
+        AppendObservationTrace(json, observationTrace);
         json.AppendLine(",");
         json.AppendLine("  \"diagnostics\": {");
         AppendStringArrayProperty(json, "errors", errors, trailingComma: true);
@@ -3667,6 +4378,7 @@ internal static class HeartbeatJson
         AppendNullableIntProperty(json, "      ", "progress_current", tutorial.ProgressCurrent, trailingComma: true);
         AppendNullableIntProperty(json, "      ", "progress_required", tutorial.ProgressRequired, trailingComma: true);
         AppendLearningProgressProperty(json, "      ", "progress", tutorial.Progress, trailingComma: true);
+        AppendInputHintsProperty(json, "      ", "input_hints", tutorial.InputHints, trailingComma: true);
         AppendNullableStringProperty(json, "      ", "source_signal", tutorial.SourceSignal, trailingComma: false);
         json.AppendLine("    },");
 
@@ -3682,6 +4394,217 @@ internal static class HeartbeatJson
         AppendToolItemsProperty(json, availableTools.Items, trailingComma: false);
         json.AppendLine("    }");
         json.Append("  }");
+    }
+
+    private static void AppendObservationTrace(StringBuilder json, ObservationTraceStatus trace)
+    {
+        json.AppendLine("  \"observation_trace\": {");
+        AppendJsonBoolProperty(json, "    ", "available", trace.Available, trailingComma: true);
+        AppendJsonIntProperty(json, "    ", "tick", trace.Tick, trailingComma: true);
+        AppendNullableIntProperty(json, "    ", "previous_tick", trace.PreviousTick, trailingComma: true);
+        AppendObservationSnapshotProperty(json, "    ", "current", trace.Current, trailingComma: true);
+        AppendObservationSnapshotProperty(json, "    ", "previous", trace.Previous, trailingComma: true);
+        AppendObservationDeltaProperty(json, "    ", "delta", trace.Delta, trailingComma: true);
+        AppendObservationOutcomeProperty(json, "    ", "outcome", trace.Outcome, trailingComma: true);
+        AppendObservationEventsProperty(json, "    ", "recent_events", trace.RecentEvents, trailingComma: false);
+        json.Append("  }");
+    }
+
+    private static void AppendObservationSnapshotProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        ObservationSnapshot snapshot,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (snapshot == null)
+        {
+            json.Append("null");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("{");
+        AppendNullableStringProperty(json, indent + "  ", "tutorial_step_id", snapshot.TutorialStepId, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "progress_current", snapshot.ProgressCurrent, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "progress_required", snapshot.ProgressRequired, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "building_count", snapshot.BuildingCount, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "highlight_target_count", snapshot.HighlightTargetCount, trailingComma: false);
+        json.Append(indent);
+        json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendObservationDeltaProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        ObservationTraceDelta delta,
+        bool trailingComma)
+    {
+        if (delta == null)
+        {
+            delta = ObservationTraceDelta.Empty();
+        }
+
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.AppendLine(": {");
+        AppendJsonBoolProperty(json, indent + "  ", "tutorial_step_changed", delta.TutorialStepChanged, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "previous_tutorial_step_id", delta.PreviousTutorialStepId, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "current_tutorial_step_id", delta.CurrentTutorialStepId, trailingComma: true);
+        AppendJsonBoolProperty(json, indent + "  ", "progress_changed", delta.ProgressChanged, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "progress_delta", delta.ProgressDelta, trailingComma: true);
+        AppendJsonBoolProperty(json, indent + "  ", "building_count_changed", delta.BuildingCountChanged, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "building_count_delta", delta.BuildingCountDelta, trailingComma: true);
+        AppendJsonBoolProperty(json, indent + "  ", "highlight_target_count_changed", delta.HighlightTargetCountChanged, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "highlight_target_count_delta", delta.HighlightTargetCountDelta, trailingComma: false);
+        json.Append(indent);
+        json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendObservationOutcomeProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        ObservationTraceOutcome outcome,
+        bool trailingComma)
+    {
+        if (outcome == null)
+        {
+            outcome = ObservationTraceOutcome.Unclassified(
+                kind: ObservationOutcomeKinds.None,
+                confidence: "not_available",
+                notes: new List<string>());
+        }
+
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.AppendLine(": {");
+        AppendJsonBoolProperty(json, indent + "  ", "classified", outcome.Classified, trailingComma: true);
+        AppendJsonStringProperty(json, indent + "  ", "kind", outcome.Kind, trailingComma: true);
+        AppendJsonStringProperty(json, indent + "  ", "confidence", outcome.Confidence, trailingComma: true);
+        AppendStringArrayProperty(json, indent + "  ", "notes", outcome.Notes, trailingComma: false);
+        json.Append(indent);
+        json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendObservationEventsProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        IReadOnlyList<ObservationTraceEvent> events,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (events == null || events.Count == 0)
+        {
+            json.Append("[]");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("[");
+        for (int i = 0; i < events.Count; i++)
+        {
+            ObservationTraceEvent traceEvent = events[i];
+            json.Append(indent);
+            json.AppendLine("  {");
+            AppendJsonIntProperty(json, indent + "    ", "tick", traceEvent.Tick, trailingComma: true);
+            AppendJsonStringProperty(json, indent + "    ", "kind", traceEvent.Kind, trailingComma: true);
+            AppendObservationTraceValueProperty(
+                json,
+                indent + "    ",
+                "from",
+                traceEvent.FromInt,
+                traceEvent.FromString,
+                trailingComma: true);
+            AppendObservationTraceValueProperty(
+                json,
+                indent + "    ",
+                "to",
+                traceEvent.ToInt,
+                traceEvent.ToStringValue,
+                trailingComma: true);
+            AppendNullableIntProperty(json, indent + "    ", "delta", traceEvent.Delta, trailingComma: false);
+            json.Append(indent);
+            json.Append("  }");
+            if (i < events.Count - 1)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+        }
+
+        json.Append(indent);
+        json.Append("]");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendObservationTraceValueProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        int? intValue,
+        string stringValue,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (intValue.HasValue)
+        {
+            json.Append(intValue.Value.ToString(CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            AppendNullableJsonString(json, stringValue);
+        }
+
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
     }
 
     private static void AppendHighlightTargetItemsProperty(
@@ -3853,6 +4776,57 @@ internal static class HeartbeatJson
         AppendNullableIntProperty(json, indent + "  ", "max_z", bounds.MaxZ, trailingComma: false);
         json.Append(indent);
         json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendInputHintsProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        IReadOnlyList<InputHintSurface> hints,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (hints == null || hints.Count == 0)
+        {
+            json.Append("[]");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("[");
+        for (int i = 0; i < hints.Count; i++)
+        {
+            InputHintSurface hint = hints[i];
+            json.Append(indent);
+            json.AppendLine("  {");
+            AppendNullableStringProperty(json, indent + "    ", "kind", hint.Kind, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "name", hint.Name, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "source", hint.Source, trailingComma: false);
+            json.Append(indent);
+            json.Append("  }");
+            if (i < hints.Count - 1)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+        }
+
+        json.Append(indent);
+        json.Append("]");
         if (trailingComma)
         {
             json.Append(",");
