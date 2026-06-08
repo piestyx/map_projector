@@ -30,10 +30,17 @@ public class Main : IMod
     private const string HotbarKeyInferredWarning = "hotbar_key_inferred_from_toolbar_path_not_runtime_binding";
     private const string ToolDefinitionIdGenericWarning = "tool_definition_id_generic";
     private const string HighlightToolMatchUnavailableWarning = "highlight_tool_match_unavailable";
+    private const string HighlightProviderGeometryNotFoundWarning = "highlight_provider_geometry_not_found";
+    private const string HighlightGeometryProbeFailedWarning = "highlight_geometry_probe_failed";
+    private const string HighlightCellsTruncatedWarning = "highlight_cells_truncated";
+    private const string HighlightCoordinateSpaceUnknownWarning = "highlight_coordinate_space_unknown";
+    private const string HighlightGeometrySingleTargetInferredWarning = "highlight_geometry_single_target_inferred";
     private const int MaxTutorialExecutors = 32;
     private const int MaxNestedStringBinders = 8;
     private const int MaxHighlightTargetItems = 16;
     private const int MaxHighlightTargetCountProbe = 1000;
+    private const int MaxHighlightGeometryProbeItems = 128;
+    private const int MaxHighlightGeometryCells = 32;
     private const int MaxToolbarElements = 200;
     private const int MaxAvailableToolItems = 32;
 
@@ -617,6 +624,7 @@ public class Main : IMod
                 placementInitiatorRegistry,
                 localizationResolver);
             ConnectHighlightTargetsToAvailableTools(learningSurface.HighlightTargets, learningSurface.AvailableTools);
+            ProbeLearningHighlightTargetPlacementGeometry(currentStep, learningSurface.HighlightTargets);
             learningSurface.Status = DetermineLearningSurfaceStatus(learningSurface);
             return learningSurface;
         }
@@ -924,8 +932,13 @@ public class Main : IMod
         {
             TypeName = target?.GetType().FullName,
             TargetKey = TryReadHighlightTargetKey(target),
+            PlacementGeometryAvailable = false,
+            PlacementGeometryStatus = PlacementGeometryStatusValues.Unavailable,
             CellCount = null,
-            Bounds = null,
+            Bounds = HighlightTargetBounds.Unavailable(),
+            Cells = new List<HighlightTargetCell>(),
+            PlacementGeometrySourceSignal = null,
+            Warnings = new List<string>(),
             SourceSignal = "Game.Tutorial.TutorialManager.HighlightedPlacers"
         };
     }
@@ -1493,6 +1506,635 @@ public class Main : IMod
         return null;
     }
 
+    private static void ProbeLearningHighlightTargetPlacementGeometry(
+        object currentStep,
+        LearningHighlightTargetsSurface highlightTargets)
+    {
+        if (highlightTargets == null || highlightTargets.Items == null)
+        {
+            return;
+        }
+
+        IReadOnlyList<LearningHighlightTargetItem> targets = highlightTargets.Items;
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        List<HighlightGeometryCandidate> candidates = CollectHighlightGeometryCandidates(currentStep);
+        for (int i = 0; i < targets.Count; i++)
+        {
+            LearningHighlightTargetItem target = targets[i];
+            if (target == null)
+            {
+                continue;
+            }
+
+            try
+            {
+                bool associatedBySingleTargetInference;
+                List<HighlightGeometryCandidate> selected = SelectGeometryCandidatesForTarget(
+                    target,
+                    candidates,
+                    targets.Count,
+                    out associatedBySingleTargetInference);
+
+                if (selected.Count == 0)
+                {
+                    MarkHighlightGeometryUnavailable(target);
+                    continue;
+                }
+
+                ApplyHighlightGeometryCandidates(target, selected, associatedBySingleTargetInference);
+            }
+            catch
+            {
+                target.PlacementGeometryAvailable = false;
+                target.PlacementGeometryStatus = PlacementGeometryStatusValues.Failed;
+                target.CellCount = null;
+                target.Bounds = HighlightTargetBounds.Unavailable();
+                target.Cells = new List<HighlightTargetCell>();
+                AddWarning(target, HighlightGeometryProbeFailedWarning);
+            }
+        }
+    }
+
+    private static List<HighlightGeometryCandidate> CollectHighlightGeometryCandidates(object currentStep)
+    {
+        List<HighlightGeometryCandidate> candidates = new List<HighlightGeometryCandidate>();
+        object executors = TryGetPropertyValue(currentStep, "TutorialStepExecutors");
+        if (!(executors is IEnumerable enumerable))
+        {
+            return candidates;
+        }
+
+        int executorCount = 0;
+        foreach (object executor in enumerable)
+        {
+            executorCount++;
+            if (executorCount > MaxTutorialExecutors ||
+                candidates.Count >= MaxHighlightGeometryProbeItems)
+            {
+                break;
+            }
+
+            TryCollectPendingBuildingGeometryCandidates(executor, candidates);
+        }
+
+        return candidates;
+    }
+
+    private static void TryCollectPendingBuildingGeometryCandidates(
+        object executor,
+        List<HighlightGeometryCandidate> candidates)
+    {
+        if (executor == null ||
+            GetSimpleTypeName(executor.GetType().FullName) != "TSE_PendingBuildingsDrawer")
+        {
+            return;
+        }
+
+        object entries = TryGetFieldValueRecursive(executor, "Entries");
+        if (!(entries is IEnumerable enumerable))
+        {
+            return;
+        }
+
+        int entryCount = 0;
+        foreach (object entry in enumerable)
+        {
+            entryCount++;
+            if (entryCount > MaxHighlightGeometryProbeItems ||
+                candidates.Count >= MaxHighlightGeometryProbeItems)
+            {
+                break;
+            }
+
+            object transform = TryGetFieldValueRecursive(entry, "Transform");
+            if (!TryReadTransformCell(
+                    transform,
+                    "Game.Core.Tutorial.StepExecutors.TSE_PendingBuildingsDrawer.Entries.Transform.Position",
+                    out HighlightTargetCell cell))
+            {
+                continue;
+            }
+
+            object definition = TryGetFieldValueRecursive(entry, "Definition");
+            List<HighlightTargetCell> cells = new List<HighlightTargetCell> { cell };
+            candidates.Add(new HighlightGeometryCandidate
+            {
+                KeySignals = BuildDefinitionKeySignals(definition),
+                Cells = cells,
+                CellCount = cells.Count,
+                Bounds = BuildBoundsFromCells(cells),
+                SourceSignal = "Game.Core.Tutorial.StepExecutors.TSE_PendingBuildingsDrawer.Entries"
+            });
+        }
+    }
+
+    private static bool TryReadTransformCell(
+        object transform,
+        string sourceSignal,
+        out HighlightTargetCell cell)
+    {
+        cell = null;
+        object position = TryGetFieldValueRecursive(transform, "Position") ??
+                          TryGetPropertyValue(transform, "Position");
+        return TryReadCoordinate(position, sourceSignal, out cell);
+    }
+
+    private static bool TryReadCoordinate(
+        object coordinate,
+        string sourceSignal,
+        out HighlightTargetCell cell)
+    {
+        cell = null;
+        if (coordinate == null ||
+            !TryReadIntLikeFieldValueRecursive(coordinate, "x", out int x) ||
+            !TryReadIntLikeFieldValueRecursive(coordinate, "y", out int y))
+        {
+            return false;
+        }
+
+        int zValue;
+        int? z = TryReadIntLikeFieldValueRecursive(coordinate, "z", out zValue) ? zValue : null;
+        string coordinateSpace = ResolveCoordinateSpace(coordinate.GetType());
+        cell = new HighlightTargetCell
+        {
+            X = x,
+            Y = y,
+            Z = z,
+            CoordinateSpace = coordinateSpace,
+            SourceSignal = sourceSignal
+        };
+        return true;
+    }
+
+    private static string ResolveCoordinateSpace(Type type)
+    {
+        if (type == null)
+        {
+            return "unknown";
+        }
+
+        string typeName = type.FullName ?? type.Name ?? string.Empty;
+        if (typeName.IndexOf("GlobalTile", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return "global_tile";
+        }
+
+        if (typeName.IndexOf("LocalTile", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            typeName.EndsWith(".TileVector", StringComparison.Ordinal))
+        {
+            return "local_tile";
+        }
+
+        if (typeName.IndexOf("GlobalChunk", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return "global_chunk";
+        }
+
+        if (typeName.IndexOf("LocalChunk", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            typeName.EndsWith(".ChunkVector", StringComparison.Ordinal))
+        {
+            return "local_chunk";
+        }
+
+        return "unknown";
+    }
+
+    private static List<HighlightGeometryCandidate> SelectGeometryCandidatesForTarget(
+        LearningHighlightTargetItem target,
+        IReadOnlyList<HighlightGeometryCandidate> candidates,
+        int targetCount,
+        out bool associatedBySingleTargetInference)
+    {
+        associatedBySingleTargetInference = false;
+        List<HighlightGeometryCandidate> selected = new List<HighlightGeometryCandidate>();
+        if (candidates == null || candidates.Count == 0)
+        {
+            return selected;
+        }
+
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            if (DoesGeometryCandidateMatchTarget(target, candidates[i]))
+            {
+                selected.Add(candidates[i]);
+            }
+        }
+
+        if (selected.Count > 0)
+        {
+            return selected;
+        }
+
+        if (targetCount == 1 && candidates.Count == 1)
+        {
+            associatedBySingleTargetInference = true;
+            selected.Add(candidates[0]);
+        }
+
+        return selected;
+    }
+
+    private static bool DoesGeometryCandidateMatchTarget(
+        LearningHighlightTargetItem target,
+        HighlightGeometryCandidate candidate)
+    {
+        if (target == null || candidate == null || candidate.KeySignals == null)
+        {
+            return false;
+        }
+
+        List<string> targetSignals = BuildTargetKeySignals(target);
+        for (int i = 0; i < targetSignals.Count; i++)
+        {
+            for (int j = 0; j < candidate.KeySignals.Count; j++)
+            {
+                if (ArePlacementKeysRelated(targetSignals[i], candidate.KeySignals[j]))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static List<string> BuildTargetKeySignals(LearningHighlightTargetItem target)
+    {
+        List<string> signals = new List<string>();
+        AddKeySignal(signals, target.TargetKey);
+        AddKeySignal(signals, target.MatchingToolKey);
+        AddKeySignal(signals, target.TargetLabel);
+        return signals;
+    }
+
+    private static List<string> BuildDefinitionKeySignals(object definition)
+    {
+        List<string> signals = new List<string>();
+        AddKeySignal(signals, definition);
+
+        object id = TryGetPropertyValue(definition, "Id") ??
+                    TryGetFieldValueRecursive(definition, "Id") ??
+                    TryGetFieldValueRecursive(definition, "<Id>k__BackingField");
+        AddKeySignal(signals, id);
+        AddNestedKeySignals(signals, id);
+
+        object groupId = TryGetPropertyValue(definition, "GroupId") ??
+                         TryGetFieldValueRecursive(definition, "GroupId") ??
+                         TryGetFieldValueRecursive(definition, "<GroupId>k__BackingField");
+        AddKeySignal(signals, groupId);
+        AddNestedKeySignals(signals, groupId);
+
+        object name = TryGetPropertyValue(definition, "Name") ??
+                      TryGetFieldValueRecursive(definition, "Name") ??
+                      TryGetFieldValueRecursive(definition, "<Name>k__BackingField");
+        AddKeySignal(signals, name);
+
+        return signals;
+    }
+
+    private static void AddNestedKeySignals(List<string> signals, object value)
+    {
+        if (value == null)
+        {
+            return;
+        }
+
+        AddKeySignal(signals, TryGetPropertyValue(value, "Name") ?? TryGetFieldValueRecursive(value, "Name"));
+        AddKeySignal(signals, TryGetPropertyValue(value, "Id") ?? TryGetFieldValueRecursive(value, "Id"));
+    }
+
+    private static void AddKeySignal(List<string> signals, object value)
+    {
+        if (signals == null ||
+            !TryGetNonEmptyString(value, out string text) ||
+            signals.Contains(text))
+        {
+            return;
+        }
+
+        signals.Add(text);
+    }
+
+    private static bool ArePlacementKeysRelated(string left, string right)
+    {
+        string normalizedLeft = NormalizePlacementMatchKey(left);
+        string normalizedRight = NormalizePlacementMatchKey(right);
+        if (normalizedLeft.Length < 3 || normalizedRight.Length < 3)
+        {
+            return false;
+        }
+
+        return normalizedLeft == normalizedRight ||
+               normalizedLeft.IndexOf(normalizedRight, StringComparison.Ordinal) >= 0 ||
+               normalizedRight.IndexOf(normalizedLeft, StringComparison.Ordinal) >= 0;
+    }
+
+    private static string NormalizePlacementMatchKey(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        string lower = value.ToLowerInvariant();
+        string[] removableTokens =
+        {
+            "initiator",
+            "placement",
+            "placer",
+            "building",
+            "definition",
+            "default",
+            "variant",
+            "group",
+            "tool"
+        };
+
+        for (int i = 0; i < removableTokens.Length; i++)
+        {
+            lower = lower.Replace(removableTokens[i], string.Empty);
+        }
+
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < lower.Length; i++)
+        {
+            char c = lower[i];
+            if (char.IsLetterOrDigit(c))
+            {
+                builder.Append(c);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static void MarkHighlightGeometryUnavailable(LearningHighlightTargetItem target)
+    {
+        target.PlacementGeometryAvailable = false;
+        target.PlacementGeometryStatus = PlacementGeometryStatusValues.Unavailable;
+        target.CellCount = null;
+        target.Bounds = HighlightTargetBounds.Unavailable();
+        target.Cells = new List<HighlightTargetCell>();
+        AddWarning(target, HighlightProviderGeometryNotFoundWarning);
+    }
+
+    private static void ApplyHighlightGeometryCandidates(
+        LearningHighlightTargetItem target,
+        IReadOnlyList<HighlightGeometryCandidate> candidates,
+        bool associatedBySingleTargetInference)
+    {
+        List<HighlightTargetCell> cells = new List<HighlightTargetCell>();
+        int cellCount = 0;
+        bool cellsTruncated = false;
+        bool coordinateSpaceUnknown = false;
+        HighlightTargetBounds bounds = HighlightTargetBounds.Unavailable();
+        string sourceSignal = null;
+
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            HighlightGeometryCandidate candidate = candidates[i];
+            if (candidate == null)
+            {
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(sourceSignal))
+            {
+                sourceSignal = candidate.SourceSignal;
+            }
+
+            int candidateCellCount = candidate.CellCount ?? 0;
+            if (candidate.Cells != null && candidate.Cells.Count > candidateCellCount)
+            {
+                candidateCellCount = candidate.Cells.Count;
+            }
+
+            cellCount += candidateCellCount;
+            bounds = CombineBounds(bounds, candidate.Bounds);
+
+            if (candidate.Cells == null)
+            {
+                continue;
+            }
+
+            for (int j = 0; j < candidate.Cells.Count; j++)
+            {
+                HighlightTargetCell cell = candidate.Cells[j];
+                if (cell == null)
+                {
+                    continue;
+                }
+
+                bounds = IncludeCellInBounds(bounds, cell);
+                coordinateSpaceUnknown =
+                    coordinateSpaceUnknown ||
+                    string.Equals(cell.CoordinateSpace, "unknown", StringComparison.Ordinal);
+
+                if (cells.Count < MaxHighlightGeometryCells)
+                {
+                    cells.Add(cell);
+                }
+                else
+                {
+                    cellsTruncated = true;
+                }
+            }
+        }
+
+        target.CellCount = cellCount > 0 ? cellCount : null;
+        target.Bounds = bounds;
+        target.Cells = cells;
+        target.PlacementGeometrySourceSignal = sourceSignal;
+
+        if (cells.Count > 0 && bounds.Available)
+        {
+            target.PlacementGeometryAvailable = true;
+            target.PlacementGeometryStatus = PlacementGeometryStatusValues.Available;
+        }
+        else if (cells.Count > 0)
+        {
+            target.PlacementGeometryAvailable = true;
+            target.PlacementGeometryStatus = PlacementGeometryStatusValues.CellsAvailable;
+        }
+        else if (bounds.Available)
+        {
+            target.PlacementGeometryAvailable = true;
+            target.PlacementGeometryStatus = PlacementGeometryStatusValues.BoundsOnly;
+        }
+        else if (target.CellCount.HasValue)
+        {
+            target.PlacementGeometryAvailable = false;
+            target.PlacementGeometryStatus = PlacementGeometryStatusValues.CountOnly;
+        }
+        else
+        {
+            MarkHighlightGeometryUnavailable(target);
+        }
+
+        if (cellsTruncated)
+        {
+            AddWarning(target, HighlightCellsTruncatedWarning);
+        }
+
+        if (coordinateSpaceUnknown)
+        {
+            AddWarning(target, HighlightCoordinateSpaceUnknownWarning);
+        }
+
+        if (associatedBySingleTargetInference)
+        {
+            AddWarning(target, HighlightGeometrySingleTargetInferredWarning);
+        }
+    }
+
+    private static HighlightTargetBounds BuildBoundsFromCells(IReadOnlyList<HighlightTargetCell> cells)
+    {
+        HighlightTargetBounds bounds = HighlightTargetBounds.Unavailable();
+        if (cells == null)
+        {
+            return bounds;
+        }
+
+        for (int i = 0; i < cells.Count; i++)
+        {
+            bounds = IncludeCellInBounds(bounds, cells[i]);
+        }
+
+        return bounds;
+    }
+
+    private static HighlightTargetBounds IncludeCellInBounds(
+        HighlightTargetBounds bounds,
+        HighlightTargetCell cell)
+    {
+        if (cell == null)
+        {
+            return bounds ?? HighlightTargetBounds.Unavailable();
+        }
+
+        if (bounds == null || !bounds.Available)
+        {
+            return new HighlightTargetBounds
+            {
+                Available = true,
+                CoordinateSpace = cell.CoordinateSpace,
+                MinX = cell.X,
+                MinY = cell.Y,
+                MinZ = cell.Z,
+                MaxX = cell.X,
+                MaxY = cell.Y,
+                MaxZ = cell.Z
+            };
+        }
+
+        bounds.MinX = Math.Min(bounds.MinX.Value, cell.X);
+        bounds.MinY = Math.Min(bounds.MinY.Value, cell.Y);
+        bounds.MaxX = Math.Max(bounds.MaxX.Value, cell.X);
+        bounds.MaxY = Math.Max(bounds.MaxY.Value, cell.Y);
+        bounds.MinZ = CombineNullableMinimum(bounds.MinZ, cell.Z);
+        bounds.MaxZ = CombineNullableMaximum(bounds.MaxZ, cell.Z);
+        if (!string.Equals(bounds.CoordinateSpace, cell.CoordinateSpace, StringComparison.Ordinal))
+        {
+            bounds.CoordinateSpace = "mixed";
+        }
+
+        return bounds;
+    }
+
+    private static HighlightTargetBounds CombineBounds(
+        HighlightTargetBounds left,
+        HighlightTargetBounds right)
+    {
+        if (right == null || !right.Available)
+        {
+            return left ?? HighlightTargetBounds.Unavailable();
+        }
+
+        if (left == null || !left.Available)
+        {
+            return new HighlightTargetBounds
+            {
+                Available = true,
+                CoordinateSpace = right.CoordinateSpace,
+                MinX = right.MinX,
+                MinY = right.MinY,
+                MinZ = right.MinZ,
+                MaxX = right.MaxX,
+                MaxY = right.MaxY,
+                MaxZ = right.MaxZ
+            };
+        }
+
+        left.MinX = CombineNullableMinimum(left.MinX, right.MinX);
+        left.MinY = CombineNullableMinimum(left.MinY, right.MinY);
+        left.MinZ = CombineNullableMinimum(left.MinZ, right.MinZ);
+        left.MaxX = CombineNullableMaximum(left.MaxX, right.MaxX);
+        left.MaxY = CombineNullableMaximum(left.MaxY, right.MaxY);
+        left.MaxZ = CombineNullableMaximum(left.MaxZ, right.MaxZ);
+        if (!string.Equals(left.CoordinateSpace, right.CoordinateSpace, StringComparison.Ordinal))
+        {
+            left.CoordinateSpace = "mixed";
+        }
+
+        return left;
+    }
+
+    private static int? CombineNullableMinimum(int? left, int? right)
+    {
+        if (!left.HasValue)
+        {
+            return right;
+        }
+
+        if (!right.HasValue)
+        {
+            return left;
+        }
+
+        return Math.Min(left.Value, right.Value);
+    }
+
+    private static int? CombineNullableMaximum(int? left, int? right)
+    {
+        if (!left.HasValue)
+        {
+            return right;
+        }
+
+        if (!right.HasValue)
+        {
+            return left;
+        }
+
+        return Math.Max(left.Value, right.Value);
+    }
+
+    private static void AddWarning(LearningHighlightTargetItem target, string warning)
+    {
+        if (target == null)
+        {
+            return;
+        }
+
+        List<string> warnings = target.Warnings as List<string>;
+        if (warnings == null)
+        {
+            warnings = target.Warnings == null
+                ? new List<string>()
+                : new List<string>(target.Warnings);
+            target.Warnings = warnings;
+        }
+
+        if (!warnings.Contains(warning))
+        {
+            warnings.Add(warning);
+        }
+    }
+
     private static string DetermineLearningSurfaceStatus(LearningSurfaceStatus learningSurface)
     {
         if (learningSurface == null || !learningSurface.Attempted)
@@ -1702,6 +2344,53 @@ public class Main : IMod
         }
         catch
         {
+            return false;
+        }
+
+        return false;
+    }
+
+    private static bool TryReadIntLikeFieldValueRecursive(object target, string fieldName, out int value)
+    {
+        value = 0;
+        object fieldValue = TryGetFieldValueRecursive(target, fieldName);
+        return TryConvertToInt(fieldValue, out value);
+    }
+
+    private static bool TryConvertToInt(object value, out int intValue)
+    {
+        intValue = 0;
+        try
+        {
+            if (value is int directInt)
+            {
+                intValue = directInt;
+                return true;
+            }
+
+            if (value is short shortValue)
+            {
+                intValue = shortValue;
+                return true;
+            }
+
+            if (value is long longValue &&
+                longValue >= int.MinValue &&
+                longValue <= int.MaxValue)
+            {
+                intValue = (int)longValue;
+                return true;
+            }
+
+            if (value is byte byteValue)
+            {
+                intValue = byteValue;
+                return true;
+            }
+        }
+        catch
+        {
+            intValue = 0;
             return false;
         }
 
@@ -2331,11 +3020,34 @@ public class Main : IMod
                 for (int i = 0; i < targetItems.Count; i++)
                 {
                     LearningHighlightTargetItem target = targetItems[i];
-                    if (target != null &&
-                        !string.IsNullOrWhiteSpace(target.TargetKey) &&
+                    if (target == null)
+                    {
+                        continue;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(target.TargetKey) &&
                         target.MatchesAvailableTool != true)
                     {
                         AddDiagnostic(warnings, HighlightToolMatchUnavailableWarning);
+                    }
+
+                    if (target.PlacementGeometryStatus == PlacementGeometryStatusValues.Unavailable)
+                    {
+                        AddDiagnostic(warnings, HighlightProviderGeometryNotFoundWarning);
+                    }
+                    else if (target.PlacementGeometryStatus == PlacementGeometryStatusValues.Failed)
+                    {
+                        AddDiagnostic(warnings, HighlightGeometryProbeFailedWarning);
+                    }
+
+                    if (target.Warnings == null)
+                    {
+                        continue;
+                    }
+
+                    for (int j = 0; j < target.Warnings.Count; j++)
+                    {
+                        AddDiagnostic(warnings, target.Warnings[j]);
                     }
                 }
             }
@@ -2699,8 +3411,69 @@ internal sealed class LearningHighlightTargetItem
     public bool? MatchesAvailableTool;
     public int? MatchingToolIndex;
     public string MatchingToolKey;
+    public bool PlacementGeometryAvailable;
+    public string PlacementGeometryStatus;
     public int? CellCount;
-    public string Bounds;
+    public HighlightTargetBounds Bounds;
+    public IReadOnlyList<HighlightTargetCell> Cells;
+    public string PlacementGeometrySourceSignal;
+    public IReadOnlyList<string> Warnings;
+    public string SourceSignal;
+}
+
+internal static class PlacementGeometryStatusValues
+{
+    public const string NotAttempted = "not_attempted";
+    public const string Unavailable = "unavailable";
+    public const string CountOnly = "count_only";
+    public const string BoundsOnly = "bounds_only";
+    public const string CellsAvailable = "cells_available";
+    public const string Available = "available";
+    public const string Failed = "failed";
+}
+
+internal sealed class HighlightTargetBounds
+{
+    public bool Available;
+    public string CoordinateSpace;
+    public int? MinX;
+    public int? MinY;
+    public int? MinZ;
+    public int? MaxX;
+    public int? MaxY;
+    public int? MaxZ;
+
+    public static HighlightTargetBounds Unavailable()
+    {
+        return new HighlightTargetBounds
+        {
+            Available = false,
+            CoordinateSpace = null,
+            MinX = null,
+            MinY = null,
+            MinZ = null,
+            MaxX = null,
+            MaxY = null,
+            MaxZ = null
+        };
+    }
+}
+
+internal sealed class HighlightTargetCell
+{
+    public int X;
+    public int Y;
+    public int? Z;
+    public string CoordinateSpace;
+    public string SourceSignal;
+}
+
+internal sealed class HighlightGeometryCandidate
+{
+    public IReadOnlyList<string> KeySignals;
+    public IReadOnlyList<HighlightTargetCell> Cells;
+    public int? CellCount;
+    public HighlightTargetBounds Bounds;
     public string SourceSignal;
 }
 
@@ -2792,7 +3565,7 @@ internal static class HeartbeatJson
 
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"0.7\",");
+        json.AppendLine("  \"schema_version\": \"0.8\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -2940,8 +3713,13 @@ internal static class HeartbeatJson
             AppendNullableBoolProperty(json, "          ", "matches_available_tool", item.MatchesAvailableTool, trailingComma: true);
             AppendNullableIntProperty(json, "          ", "matching_tool_index", item.MatchingToolIndex, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "matching_tool_key", item.MatchingToolKey, trailingComma: true);
+            AppendJsonBoolProperty(json, "          ", "placement_geometry_available", item.PlacementGeometryAvailable, trailingComma: true);
+            AppendJsonStringProperty(json, "          ", "placement_geometry_status", item.PlacementGeometryStatus, trailingComma: true);
             AppendNullableIntProperty(json, "          ", "cell_count", item.CellCount, trailingComma: true);
-            AppendNullableStringProperty(json, "          ", "bounds", item.Bounds, trailingComma: true);
+            AppendHighlightTargetBoundsProperty(json, "          ", "bounds", item.Bounds, trailingComma: true);
+            AppendHighlightTargetCellsProperty(json, "          ", "cells", item.Cells, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "placement_geometry_source_signal", item.PlacementGeometrySourceSignal, trailingComma: true);
+            AppendStringArrayProperty(json, "          ", "warnings", item.Warnings, trailingComma: true);
             AppendNullableStringProperty(json, "          ", "source_signal", item.SourceSignal, trailingComma: false);
             json.Append("        }");
             if (i < items.Count - 1)
@@ -3028,10 +3806,106 @@ internal static class HeartbeatJson
         IReadOnlyList<string> values,
         bool trailingComma)
     {
-        json.Append("    ");
+        AppendStringArrayProperty(json, "    ", name, values, trailingComma);
+    }
+
+    private static void AppendStringArrayProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        IReadOnlyList<string> values,
+        bool trailingComma)
+    {
+        json.Append(indent);
         AppendJsonString(json, name);
         json.Append(": ");
-        AppendStringArray(json, values);
+        AppendStringArray(json, values ?? new List<string>(), indent + "  ", indent);
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendHighlightTargetBoundsProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        HighlightTargetBounds bounds,
+        bool trailingComma)
+    {
+        if (bounds == null)
+        {
+            bounds = HighlightTargetBounds.Unavailable();
+        }
+
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.AppendLine(": {");
+        AppendJsonBoolProperty(json, indent + "  ", "available", bounds.Available, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "coordinate_space", bounds.CoordinateSpace, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "min_x", bounds.MinX, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "min_y", bounds.MinY, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "min_z", bounds.MinZ, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "max_x", bounds.MaxX, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "max_y", bounds.MaxY, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "max_z", bounds.MaxZ, trailingComma: false);
+        json.Append(indent);
+        json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendHighlightTargetCellsProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        IReadOnlyList<HighlightTargetCell> cells,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (cells == null || cells.Count == 0)
+        {
+            json.Append("[]");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("[");
+        for (int i = 0; i < cells.Count; i++)
+        {
+            HighlightTargetCell cell = cells[i];
+            json.Append(indent);
+            json.AppendLine("  {");
+            AppendJsonIntProperty(json, indent + "    ", "x", cell.X, trailingComma: true);
+            AppendJsonIntProperty(json, indent + "    ", "y", cell.Y, trailingComma: true);
+            AppendNullableIntProperty(json, indent + "    ", "z", cell.Z, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "coordinate_space", cell.CoordinateSpace, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "source_signal", cell.SourceSignal, trailingComma: false);
+            json.Append(indent);
+            json.Append("  }");
+            if (i < cells.Count - 1)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+        }
+
+        json.Append(indent);
+        json.Append("]");
         if (trailingComma)
         {
             json.Append(",");
@@ -3290,9 +4164,13 @@ internal static class HeartbeatJson
         AppendJsonString(json, value);
     }
 
-    private static void AppendStringArray(StringBuilder json, IReadOnlyList<string> values)
+    private static void AppendStringArray(
+        StringBuilder json,
+        IReadOnlyList<string> values,
+        string itemIndent,
+        string closingIndent)
     {
-        if (values.Count == 0)
+        if (values == null || values.Count == 0)
         {
             json.Append("[]");
             return;
@@ -3301,7 +4179,7 @@ internal static class HeartbeatJson
         json.AppendLine("[");
         for (int i = 0; i < values.Count; i++)
         {
-            json.Append("      ");
+            json.Append(itemIndent);
             AppendJsonString(json, values[i]);
             if (i < values.Count - 1)
             {
@@ -3311,7 +4189,8 @@ internal static class HeartbeatJson
             json.AppendLine();
         }
 
-        json.Append("    ]");
+        json.Append(closingIndent);
+        json.Append("]");
     }
 
     private static void AppendJsonString(StringBuilder json, string value)
