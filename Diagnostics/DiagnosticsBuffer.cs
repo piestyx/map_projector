@@ -131,10 +131,41 @@ public partial class Main
         Logger.Error?.Log($"map_projector learning surface failed: {ex}");
     }
 
+    private void LogSpatialSubstrateStatus(SpatialSubstrateStatus spatialSubstrate)
+    {
+        if (spatialSubstrate == null ||
+            !spatialSubstrate.Attempted ||
+            spatialSubstrate.Status == SpatialSubstrateStatusValues.Failed ||
+            FirstSpatialSubstrateSuccessLogged)
+        {
+            return;
+        }
+
+        FirstSpatialSubstrateSuccessLogged = true;
+        Logger.Info?.Log(
+            "map_projector spatial substrate completed: " +
+            $"status={spatialSubstrate.Status}, " +
+            $"available={spatialSubstrate.Available}, " +
+            $"coordinate_space={spatialSubstrate.CoordinateSpace ?? "none"}, " +
+            $"island_count={spatialSubstrate.Islands?.Count}");
+    }
+
+    private void LogSpatialSubstrateFailure(Exception ex)
+    {
+        if (FirstSpatialSubstrateFailureLogged)
+        {
+            return;
+        }
+
+        FirstSpatialSubstrateFailureLogged = true;
+        Logger.Error?.Log($"map_projector spatial substrate failed: {ex}");
+    }
+
     private IReadOnlyList<string> BuildHeartbeatWarnings(
         RuntimeStatus runtime,
         ReconnaissanceStatus reconnaissance,
         LearningSurfaceStatus learningSurface,
+        SpatialSubstrateStatus spatialSubstrate,
         ObservationTraceStatus observationTrace)
     {
         List<string> warnings = new List<string>(DiagnosticWarnings);
@@ -145,149 +176,189 @@ public partial class Main
 
         AddObservationTraceWarnings(warnings, observationTrace);
 
-        if (reconnaissance == null || !reconnaissance.Attempted)
+        if (reconnaissance != null && reconnaissance.Attempted)
         {
-            return warnings;
-        }
-
-        if (reconnaissance.MapSummary == null || !reconnaissance.MapSummary.Available)
-        {
-            AddDiagnostic(warnings, MapSummaryUnavailableWarning);
-        }
-        else if (reconnaissance.MapSummary.EntityCount == null &&
-                 reconnaissance.MapSummary.IslandCount == null &&
-                 reconnaissance.MapSummary.BuildingCount == null)
-        {
-            AddDiagnostic(warnings, MapSummaryCountsUnavailableWarning);
-        }
-
-        if (reconnaissance.TutorialOrObjective == null || !reconnaissance.TutorialOrObjective.Available)
-        {
-            AddDiagnostic(warnings, TutorialInstructionUnavailableWarning);
-        }
-
-        if (reconnaissance.HighlightMarkers == null || !reconnaissance.HighlightMarkers.Available)
-        {
-            AddDiagnostic(warnings, HighlightMarkersUnavailableWarning);
-        }
-
-        if (learningSurface == null || !learningSurface.Attempted)
-        {
-            return warnings;
-        }
-
-        if (learningSurface.Tutorial == null || !learningSurface.Tutorial.Available)
-        {
-            AddDiagnostic(warnings, LearningSurfaceTutorialUnavailableWarning);
-        }
-        else
-        {
-            if (learningSurface.Tutorial.ProgressCurrent == null ||
-                learningSurface.Tutorial.ProgressRequired == null)
+            if (reconnaissance.MapSummary == null || !reconnaissance.MapSummary.Available)
             {
-                AddDiagnostic(warnings, TutorialProgressUnavailableWarning);
+                AddDiagnostic(warnings, MapSummaryUnavailableWarning);
+            }
+            else if (reconnaissance.MapSummary.EntityCount == null &&
+                     reconnaissance.MapSummary.IslandCount == null &&
+                     reconnaissance.MapSummary.BuildingCount == null)
+            {
+                AddDiagnostic(warnings, MapSummaryCountsUnavailableWarning);
             }
 
-            if (!string.IsNullOrWhiteSpace(learningSurface.Tutorial.InstructionTextKey) &&
-                string.IsNullOrWhiteSpace(learningSurface.Tutorial.InstructionText))
+            if (reconnaissance.TutorialOrObjective == null || !reconnaissance.TutorialOrObjective.Available)
             {
-                AddDiagnostic(warnings, LocalizationResolutionUnavailableWarning);
+                AddDiagnostic(warnings, TutorialInstructionUnavailableWarning);
             }
 
-            if (learningSurface.Tutorial.InputHints != null &&
-                learningSurface.Tutorial.InputHints.Count > 0)
+            if (reconnaissance.HighlightMarkers == null || !reconnaissance.HighlightMarkers.Available)
             {
-                AddDiagnostic(warnings, SpriteInputHintExtractedWarning);
+                AddDiagnostic(warnings, HighlightMarkersUnavailableWarning);
             }
         }
 
-        if (learningSurface.HighlightTargets == null || !learningSurface.HighlightTargets.Available)
+        if (learningSurface != null && learningSurface.Attempted)
         {
-            AddDiagnostic(warnings, LearningSurfaceHighlightTargetsUnavailableWarning);
-        }
-
-        if (learningSurface.AvailableTools == null || !learningSurface.AvailableTools.Available)
-        {
-            AddDiagnostic(warnings, AvailableToolsUnavailableWarning);
-        }
-        else
-        {
-            IReadOnlyList<LearningToolItem> toolItems = learningSurface.AvailableTools.Items;
-            if (toolItems != null)
+            if (learningSurface.Tutorial == null || !learningSurface.Tutorial.Available)
             {
-                for (int i = 0; i < toolItems.Count; i++)
+                AddDiagnostic(warnings, LearningSurfaceTutorialUnavailableWarning);
+            }
+            else
+            {
+                if (learningSurface.Tutorial.ProgressCurrent == null ||
+                    learningSurface.Tutorial.ProgressRequired == null)
                 {
-                    LearningToolItem tool = toolItems[i];
-                    if (tool == null)
-                    {
-                        continue;
-                    }
+                    AddDiagnostic(warnings, TutorialProgressUnavailableWarning);
+                }
 
-                    if (tool.Slot == null || string.IsNullOrWhiteSpace(tool.Key))
-                    {
-                        AddDiagnostic(warnings, HotbarRuntimeKeybindingUnavailableWarning);
-                    }
+                if (!string.IsNullOrWhiteSpace(learningSurface.Tutorial.InstructionTextKey) &&
+                    string.IsNullOrWhiteSpace(learningSurface.Tutorial.InstructionText))
+                {
+                    AddDiagnostic(warnings, LocalizationResolutionUnavailableWarning);
+                }
 
-                    if (tool.InferredHotbarSlot != null ||
-                        !string.IsNullOrWhiteSpace(tool.InferredHotbarKey))
-                    {
-                        AddDiagnostic(warnings, HotbarKeyInferredWarning);
-                    }
+                if (learningSurface.Tutorial.InputHints != null &&
+                    learningSurface.Tutorial.InputHints.Count > 0)
+                {
+                    AddDiagnostic(warnings, SpriteInputHintExtractedWarning);
+                }
+            }
 
-                    if (string.IsNullOrWhiteSpace(tool.DefinitionId) ||
-                        tool.DefinitionId == "Building")
-                    {
-                        AddDiagnostic(warnings, ToolDefinitionIdGenericWarning);
-                    }
+            if (learningSurface.HighlightTargets == null || !learningSurface.HighlightTargets.Available)
+            {
+                AddDiagnostic(warnings, LearningSurfaceHighlightTargetsUnavailableWarning);
+            }
 
-                    if (!string.IsNullOrWhiteSpace(tool.LabelKey) &&
-                        string.IsNullOrWhiteSpace(tool.Label))
+            if (learningSurface.AvailableTools == null || !learningSurface.AvailableTools.Available)
+            {
+                AddDiagnostic(warnings, AvailableToolsUnavailableWarning);
+            }
+            else
+            {
+                IReadOnlyList<LearningToolItem> toolItems = learningSurface.AvailableTools.Items;
+                if (toolItems != null)
+                {
+                    for (int i = 0; i < toolItems.Count; i++)
                     {
-                        AddDiagnostic(warnings, LocalizationResolutionUnavailableWarning);
+                        LearningToolItem tool = toolItems[i];
+                        if (tool == null)
+                        {
+                            continue;
+                        }
+
+                        if (tool.Slot == null || string.IsNullOrWhiteSpace(tool.Key))
+                        {
+                            AddDiagnostic(warnings, HotbarRuntimeKeybindingUnavailableWarning);
+                        }
+
+                        if (tool.InferredHotbarSlot != null ||
+                            !string.IsNullOrWhiteSpace(tool.InferredHotbarKey))
+                        {
+                            AddDiagnostic(warnings, HotbarKeyInferredWarning);
+                        }
+
+                        if (string.IsNullOrWhiteSpace(tool.DefinitionId) ||
+                            tool.DefinitionId == "Building")
+                        {
+                            AddDiagnostic(warnings, ToolDefinitionIdGenericWarning);
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(tool.LabelKey) &&
+                            string.IsNullOrWhiteSpace(tool.Label))
+                        {
+                            AddDiagnostic(warnings, LocalizationResolutionUnavailableWarning);
+                        }
+                    }
+                }
+            }
+
+            if (learningSurface.HighlightTargets != null &&
+                learningSurface.HighlightTargets.Available &&
+                learningSurface.AvailableTools != null &&
+                learningSurface.AvailableTools.Available)
+            {
+                IReadOnlyList<LearningHighlightTargetItem> targetItems = learningSurface.HighlightTargets.Items;
+                if (targetItems != null)
+                {
+                    for (int i = 0; i < targetItems.Count; i++)
+                    {
+                        LearningHighlightTargetItem target = targetItems[i];
+                        if (target == null)
+                        {
+                            continue;
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(target.TargetKey) &&
+                            target.MatchesAvailableTool != true)
+                        {
+                            AddDiagnostic(warnings, HighlightToolMatchUnavailableWarning);
+                        }
+
+                        if (target.PlacementGeometryStatus == PlacementGeometryStatusValues.Unavailable)
+                        {
+                            AddDiagnostic(warnings, HighlightProviderGeometryNotFoundWarning);
+                        }
+                        else if (target.PlacementGeometryStatus == PlacementGeometryStatusValues.Failed)
+                        {
+                            AddDiagnostic(warnings, HighlightGeometryProbeFailedWarning);
+                        }
+
+                        if (target.Warnings == null)
+                        {
+                            continue;
+                        }
+
+                        for (int j = 0; j < target.Warnings.Count; j++)
+                        {
+                            AddDiagnostic(warnings, target.Warnings[j]);
+                        }
                     }
                 }
             }
         }
 
-        if (learningSurface.HighlightTargets != null &&
-            learningSurface.HighlightTargets.Available &&
-            learningSurface.AvailableTools != null &&
-            learningSurface.AvailableTools.Available)
+        if (spatialSubstrate != null && spatialSubstrate.Attempted)
         {
-            IReadOnlyList<LearningHighlightTargetItem> targetItems = learningSurface.HighlightTargets.Items;
-            if (targetItems != null)
+            if (spatialSubstrate.Status == SpatialSubstrateStatusValues.Failed)
             {
-                for (int i = 0; i < targetItems.Count; i++)
+                AddDiagnostic(warnings, SpatialSubstrateProbeFailedWarning);
+            }
+
+            if (spatialSubstrate.Islands == null || !spatialSubstrate.Islands.Available)
+            {
+                AddDiagnostic(warnings, SpatialSubstrateIslandsNotFoundWarning);
+            }
+
+            if (string.IsNullOrWhiteSpace(spatialSubstrate.CoordinateSpace))
+            {
+                AddDiagnostic(warnings, SpatialSubstrateCoordinateSpaceUnknownWarning);
+            }
+
+            IReadOnlyList<SpatialSubstrateIslandItem> items = spatialSubstrate.Islands?.Items;
+            if (items != null)
+            {
+                for (int i = 0; i < items.Count; i++)
                 {
-                    LearningHighlightTargetItem target = targetItems[i];
-                    if (target == null)
+                    IReadOnlyList<string> itemWarnings = items[i]?.Warnings;
+                    if (itemWarnings == null)
                     {
                         continue;
                     }
 
-                    if (!string.IsNullOrWhiteSpace(target.TargetKey) &&
-                        target.MatchesAvailableTool != true)
+                    for (int j = 0; j < itemWarnings.Count; j++)
                     {
-                        AddDiagnostic(warnings, HighlightToolMatchUnavailableWarning);
-                    }
-
-                    if (target.PlacementGeometryStatus == PlacementGeometryStatusValues.Unavailable)
-                    {
-                        AddDiagnostic(warnings, HighlightProviderGeometryNotFoundWarning);
-                    }
-                    else if (target.PlacementGeometryStatus == PlacementGeometryStatusValues.Failed)
-                    {
-                        AddDiagnostic(warnings, HighlightGeometryProbeFailedWarning);
-                    }
-
-                    if (target.Warnings == null)
-                    {
-                        continue;
-                    }
-
-                    for (int j = 0; j < target.Warnings.Count; j++)
-                    {
-                        AddDiagnostic(warnings, target.Warnings[j]);
+                        string warning = itemWarnings[j];
+                        if (warning == SpatialSubstrateBoundsNotFoundWarning ||
+                            warning == SpatialSubstrateFootprintNotFoundWarning ||
+                            warning == SpatialSubstrateCoordinateSpaceUnknownWarning ||
+                            warning == SpatialSubstrateCellsTruncatedWarning ||
+                            warning == SpatialSubstrateProbeFailedWarning)
+                        {
+                            AddDiagnostic(warnings, warning);
+                        }
                     }
                 }
             }

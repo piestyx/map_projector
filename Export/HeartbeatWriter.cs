@@ -123,6 +123,8 @@ public partial class Main
             LearningSurfaceStatus learningSurface = ProbeLearningSurface(Runtime);
             LogLearningSurfaceStatus(learningSurface);
             PlacedBuildingsSurface placedBuildings = ProbePlacedBuildings(Runtime, learningSurface);
+            SpatialSubstrateStatus spatialSubstrate = ProbeSpatialSubstrate(Runtime);
+            LogSpatialSubstrateStatus(spatialSubstrate);
             ObservationTraceStatus observationTrace = ProbeObservationTrace(Runtime, reconnaissance, learningSurface);
 
             string exportDirectory = Path.GetDirectoryName(ExportPath);
@@ -138,9 +140,15 @@ public partial class Main
                 reconnaissance: reconnaissance,
                 learningSurface: learningSurface,
                 placedBuildings: placedBuildings,
+                spatialSubstrate: spatialSubstrate,
                 observationTrace: observationTrace,
                 errors: DiagnosticErrors,
-                warnings: BuildHeartbeatWarnings(Runtime, reconnaissance, learningSurface, observationTrace));
+                warnings: BuildHeartbeatWarnings(
+                    Runtime,
+                    reconnaissance,
+                    learningSurface,
+                    spatialSubstrate,
+                    observationTrace));
 
             File.WriteAllText(ExportPath, json, Encoding.UTF8);
             TryAppendMeaningfulObservationEvent(

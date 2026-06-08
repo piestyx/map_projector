@@ -1,0 +1,1215 @@
+﻿{
+  "schema_version": "1.1",
+  "source": "shapez2_map_projector",
+  "mod_loaded": true,
+  "export_tick": 670,
+  "exported_at_utc": "2026-06-08T18:10:02Z",
+  "game_available": true,
+  "save_loaded": true,
+  "runtime": {
+    "probe_attempted": true,
+    "core_available": true,
+    "local_player_available": true,
+    "current_map_handle_available": true,
+    "gameplay_session_detected": true,
+    "gameplay_session_signal": "Game.Orchestration.Game.CurrentState=InGame",
+    "probe_status": "gameplay_session_detected"
+  },
+  "reconnaissance": {
+    "attempted": true,
+    "gated_by_gameplay_session": true,
+    "status": "available",
+    "map_summary": {
+      "attempted": true,
+      "available": true,
+      "type_name": "MapModel",
+      "entity_count": null,
+      "island_count": 17,
+      "building_count": 1
+    },
+    "tutorial_or_objective": {
+      "attempted": true,
+      "available": true,
+      "instruction_text": "LazyText[tutorial.TSExtractorBelts_2_PlaceExtractors]",
+      "source_signal": "Game.Tutorial.TutorialManager.CurrentMainStep.BuildText().ToString()"
+    },
+    "highlight_markers": {
+      "attempted": true,
+      "available": true,
+      "marker_count": 1,
+      "source_signal": "Game.Tutorial.TutorialManager.HighlightedPlacers"
+    }
+  },
+  "learning_surface": {
+    "attempted": true,
+    "gated_by_gameplay_session": true,
+    "status": "available",
+    "tutorial": {
+      "available": true,
+      "step_id": "tutorial.TSExtractorBelts_2_PlaceExtractors",
+      "instruction_lazy_text": "LazyText[tutorial.TSExtractorBelts_2_PlaceExtractors]",
+      "instruction_text": "Place <nobr><b><mark=#00000055><color=#00000000>.</color><color=#ff9e16>Mini-Miners</color><color=#00000000>.</color></mark></b></nobr> on the <b>highlighted</b> areas (1 / <b>4</b>)",
+      "instruction_text_plain": "Place Mini-Miners on the highlighted areas (1 / 4)",
+      "instruction_text_key": "tutorial.TSExtractorBelts_2_PlaceExtractors",
+      "progress_current": 1,
+      "progress_required": 4,
+      "progress": {
+        "available": true,
+        "current": 1,
+        "required": 4,
+        "complete": false,
+        "ratio": 0.25
+      },
+      "input_hints": [],
+      "source_signal": "Game.Tutorial.TutorialManager.CurrentMainStep.Id; Game.Tutorial.TutorialManager.CurrentMainStep.BuildText().ToString(); Core.Localization.IText.Build(StringBuilder, GlobalLocalizationManager.Resolver, DefaultTextStyleProvider.Instance); TutorialStepExecutors.*.TutorialStepPlacementCountStringBinder"
+    },
+    "highlight_targets": {
+      "available": true,
+      "count": 1,
+      "items": [
+        {
+          "type_name": "SerializedPlacerId",
+          "target_key": "ExtractorPlacementInitiator",
+          "target_label": "Mini-Miner",
+          "matches_available_tool": true,
+          "matching_tool_index": 1,
+          "matching_tool_key": "ExtractorPlacementInitiator",
+          "placement_geometry_available": false,
+          "placement_geometry_status": "unavailable",
+          "cell_count": null,
+          "bounds": {
+            "available": false,
+            "coordinate_space": null,
+            "min_x": null,
+            "min_y": null,
+            "min_z": null,
+            "max_x": null,
+            "max_y": null,
+            "max_z": null
+          },
+          "cells": [],
+          "placement_geometry_source_signal": null,
+          "warnings": [
+            "highlight_provider_geometry_not_found"
+          ],
+          "source_signal": "Game.Tutorial.TutorialManager.HighlightedPlacers"
+        }
+      ]
+    },
+    "available_tools": {
+      "attempted": true,
+      "available": true,
+      "items": [
+        {
+          "slot": null,
+          "key": null,
+          "inferred_hotbar_slot": null,
+          "inferred_hotbar_key": null,
+          "hotbar_inference_source": null,
+          "hotbar_inference_confidence": null,
+          "label": "Shapes",
+          "label_key": "building-toolbar.category-Shapes.title",
+          "title_lazy_text": "LazyText[building-toolbar.category-Shapes.title]",
+          "definition_id": "category-Shapes",
+          "placement_initiator_id": null,
+          "building_or_tool_key": null,
+          "content_key": "building-toolbar.category-Shapes",
+          "toolbar_index": 0,
+          "toolbar_path": "root/0",
+          "toolbar_path_indices": [0],
+          "toolbar_category_index": 0,
+          "toolbar_child_index": null,
+          "type_name": "ChildLockCategoryGroupToolbarElement",
+          "source_signal": "Game.Orchestration.PlayerInteractionOrchestrator.Toolbar.RootElement.GetChildren().PresentationData; PlayerInteractionOrchestrator.PlacementInitiatorRegistry.Serial(PlacementInitiatorId)"
+        },
+        {
+          "slot": null,
+          "key": null,
+          "inferred_hotbar_slot": 5,
+          "inferred_hotbar_key": "5",
+          "hotbar_inference_source": "toolbar_path_child_index_plus_one",
+          "hotbar_inference_confidence": "derived_not_runtime_keybinding",
+          "label": "Mini-Miner",
+          "label_key": "building-variant.ExtractorDefaultVariant.title",
+          "title_lazy_text": "LazyText[building-variant.ExtractorDefaultVariant.title]",
+          "definition_id": "ExtractorDefaultVariant",
+          "placement_initiator_id": "ExtractorPlacementInitiator",
+          "building_or_tool_key": "ExtractorPlacementInitiator",
+          "content_key": "building-variant.ExtractorDefaultVariant",
+          "toolbar_index": 1,
+          "toolbar_path": "root/0/4",
+          "toolbar_path_indices": [0, 4],
+          "toolbar_category_index": 0,
+          "toolbar_child_index": 4,
+          "type_name": "EmphasizablePlacementToolbarElement",
+          "source_signal": "Game.Orchestration.PlayerInteractionOrchestrator.Toolbar.RootElement.GetChildren().PresentationData; PlayerInteractionOrchestrator.PlacementInitiatorRegistry.Serial(PlacementInitiatorId)"
+        },
+        {
+          "slot": null,
+          "key": null,
+          "inferred_hotbar_slot": null,
+          "inferred_hotbar_key": null,
+          "hotbar_inference_source": null,
+          "hotbar_inference_confidence": null,
+          "label": "Blueprints",
+          "label_key": "blueprint-shortcut-bar.title",
+          "title_lazy_text": "LazyText[blueprint-shortcut-bar.title]",
+          "definition_id": "blueprint-shortcut-bar",
+          "placement_initiator_id": null,
+          "building_or_tool_key": null,
+          "content_key": "blueprint-shortcut-bar",
+          "toolbar_index": 2,
+          "toolbar_path": "root/6",
+          "toolbar_path_indices": [6],
+          "toolbar_category_index": 6,
+          "toolbar_child_index": null,
+          "type_name": "BlueprintCategoryToolbarElement",
+          "source_signal": "Game.Orchestration.PlayerInteractionOrchestrator.Toolbar.RootElement.GetChildren().PresentationData; PlayerInteractionOrchestrator.PlacementInitiatorRegistry.Serial(PlacementInitiatorId)"
+        }
+      ]
+    }
+  },
+  "placed_buildings": {
+    "attempted": true,
+    "gated_by_gameplay_session": true,
+    "available": true,
+    "status": "available",
+    "count": 1,
+    "max_items": 32,
+    "items": [
+      {
+        "index": 0,
+        "type_name": "BuildingModel",
+        "definition_id": "ExtractorDefaultInternalVariant",
+        "variant_id": null,
+        "label": "Mini-Miner",
+        "transform_position": {
+          "available": true,
+          "x": -49,
+          "y": 5,
+          "z": 0,
+          "coordinate_space": "global_tile",
+          "source_signal": "Game.Core.Map.Model.BuildingModel.Transform.Position"
+        },
+        "orientation": {
+          "available": true,
+          "value": "RotateCW",
+          "raw": "RotateCW",
+          "source_signal": "Game.Core.Map.Model.BuildingModel.Transform.Rotation"
+        },
+        "matches_current_tutorial_tool": true,
+        "matching_tool_index": 1,
+        "matching_tool_key": "ExtractorDefaultVariant",
+        "source_signal": "Game.Core.Map.Model.IMapModel.Buildings -> BuildingModel.Definition/Transform"
+      }
+    ],
+    "source_signal": "Game.Core.Map.Model.IMapModel.BuildingCount; IMapModel.Buildings"
+  },
+  "spatial_substrate": {
+    "attempted": true,
+    "gated_by_gameplay_session": true,
+    "available": true,
+    "status": "available",
+    "coordinate_space": "global_chunk",
+    "islands": {
+      "attempted": true,
+      "available": true,
+      "count": 17,
+      "max_items": 32,
+      "items": [
+        {
+          "index": 0,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMinerExtension",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": -2,
+            "y": 4,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "RotateCCW",
+            "raw": "RotateCCW",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": -2,
+            "min_y": 4,
+            "min_z": 0,
+            "max_x": -2,
+            "max_y": 4,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": -2,
+                "y": 4,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 1,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMiner",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": -3,
+            "y": 0,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "NoRotate",
+            "raw": "NoRotate",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": -3,
+            "min_y": 0,
+            "min_z": 0,
+            "max_x": -3,
+            "max_y": 0,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": -3,
+                "y": 0,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 2,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMinerExtension",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": -2,
+            "y": -4,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "RotateCW",
+            "raw": "RotateCW",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": -2,
+            "min_y": -4,
+            "min_z": 0,
+            "max_x": -2,
+            "max_y": -4,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": -2,
+                "y": -4,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 3,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMinerExtension",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": -1,
+            "y": -3,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "RotateCW",
+            "raw": "RotateCW",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": -1,
+            "min_y": -3,
+            "min_z": 0,
+            "max_x": -1,
+            "max_y": -3,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": -1,
+                "y": -3,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 4,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMinerExtension",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": 2,
+            "y": 0,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "Rotate180",
+            "raw": "Rotate180",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": 2,
+            "min_y": 0,
+            "min_z": 0,
+            "max_x": 2,
+            "max_y": 0,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": 2,
+                "y": 0,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 5,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMinerExtension",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": -2,
+            "y": -3,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "NoRotate",
+            "raw": "NoRotate",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": -2,
+            "min_y": -3,
+            "min_z": 0,
+            "max_x": -2,
+            "max_y": -3,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": -2,
+                "y": -3,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 6,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMiner",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": -1,
+            "y": -2,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "RotateCW",
+            "raw": "RotateCW",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": -1,
+            "min_y": -2,
+            "min_z": 0,
+            "max_x": -1,
+            "max_y": -2,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": -1,
+                "y": -2,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 7,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMinerExtension",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": -4,
+            "y": 0,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "NoRotate",
+            "raw": "NoRotate",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": -4,
+            "min_y": 0,
+            "min_z": 0,
+            "max_x": -4,
+            "max_y": 0,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": -4,
+                "y": 0,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 8,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMinerExtension",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": 1,
+            "y": -1,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "RotateCW",
+            "raw": "RotateCW",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": 1,
+            "min_y": -1,
+            "min_z": 0,
+            "max_x": 1,
+            "max_y": -1,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": 1,
+                "y": -1,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 9,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMinerExtension",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": -1,
+            "y": 3,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "RotateCCW",
+            "raw": "RotateCCW",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": -1,
+            "min_y": 3,
+            "min_z": 0,
+            "max_x": -1,
+            "max_y": 3,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": -1,
+                "y": 3,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 10,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMiner",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": -1,
+            "y": 2,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "RotateCCW",
+            "raw": "RotateCCW",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": -1,
+            "min_y": 2,
+            "min_z": 0,
+            "max_x": -1,
+            "max_y": 2,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": -1,
+                "y": 2,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 11,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_HUB",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": -1,
+            "y": 0,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "NoRotate",
+            "raw": "NoRotate",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": -2,
+            "min_y": -1,
+            "min_z": 0,
+            "max_x": 0,
+            "max_y": 1,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 9,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": -2,
+                "y": -1,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              },
+              {
+                "x": -2,
+                "y": 0,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              },
+              {
+                "x": -2,
+                "y": 1,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              },
+              {
+                "x": -1,
+                "y": 0,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              },
+              {
+                "x": -1,
+                "y": -1,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              },
+              {
+                "x": -1,
+                "y": 1,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              },
+              {
+                "x": 0,
+                "y": -1,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              },
+              {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              },
+              {
+                "x": 0,
+                "y": 1,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 12,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMinerExtension",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": -5,
+            "y": 0,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "NoRotate",
+            "raw": "NoRotate",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": -5,
+            "min_y": 0,
+            "min_z": 0,
+            "max_x": -5,
+            "max_y": 0,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": -5,
+                "y": 0,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 13,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMiner",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": 1,
+            "y": 0,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "Rotate180",
+            "raw": "Rotate180",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": 1,
+            "min_y": 0,
+            "min_z": 0,
+            "max_x": 1,
+            "max_y": 0,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": 1,
+                "y": 0,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 14,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMinerExtension",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": 1,
+            "y": 1,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "RotateCCW",
+            "raw": "RotateCCW",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": 1,
+            "min_y": 1,
+            "min_z": 0,
+            "max_x": 1,
+            "max_y": 1,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": 1,
+                "y": 1,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 15,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMinerExtension",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": -2,
+            "y": 3,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "NoRotate",
+            "raw": "NoRotate",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": -2,
+            "min_y": 3,
+            "min_z": 0,
+            "max_x": -2,
+            "max_y": 3,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": -2,
+                "y": 3,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        },
+        {
+          "index": 16,
+          "type_name": "IslandModel",
+          "definition_id": "Layout_ShapeMinerExtension",
+          "transform_available": true,
+          "position": {
+            "available": true,
+            "x": -4,
+            "y": -1,
+            "z": 0,
+            "coordinate_space": "global_chunk",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Position"
+          },
+          "orientation": {
+            "available": true,
+            "value": "RotateCW",
+            "raw": "RotateCW",
+            "source_signal": "Game.Core.Map.Model.IslandModel.Transform.Rotation"
+          },
+          "bounds": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "min_x": -4,
+            "min_y": -1,
+            "min_z": 0,
+            "max_x": -4,
+            "max_y": -1,
+            "max_z": 0,
+            "source_signal": "Game.Core.Map.Model.IslandModel.Bounds"
+          },
+          "footprint": {
+            "available": true,
+            "coordinate_space": "global_chunk",
+            "cell_count": 1,
+            "max_cells": 64,
+            "cells": [
+              {
+                "x": -4,
+                "y": -1,
+                "z": 0,
+                "coordinate_space": "global_chunk",
+                "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+              }
+            ],
+            "source_signal": "Game.Core.Map.Model.IslandModel.Chunks"
+          },
+          "source_signal": "Game.Core.Map.Model.IMapModel.Islands -> IslandModel.Transform/Bounds/Definition/Instance",
+          "warnings": []
+        }
+      ]
+    },
+    "limitations": [
+      "valid_placement_not_inferred",
+      "empty_space_requires_substrate_bounds"
+    ]
+  },
+  "observation_trace": {
+    "available": true,
+    "tick": 670,
+    "previous_tick": 669,
+    "trace_epoch": 1,
+    "reset_reason": null,
+    "current": {
+      "tutorial_step_id": "tutorial.TSExtractorBelts_2_PlaceExtractors",
+      "progress_current": 1,
+      "progress_required": 4,
+      "building_count": 1,
+      "highlight_target_count": 1
+    },
+    "previous": {
+      "tutorial_step_id": "tutorial.TSExtractorBelts_2_PlaceExtractors",
+      "progress_current": 1,
+      "progress_required": 4,
+      "building_count": 1,
+      "highlight_target_count": 1
+    },
+    "delta": {
+      "tutorial_step_changed": false,
+      "previous_tutorial_step_id": "tutorial.TSExtractorBelts_2_PlaceExtractors",
+      "current_tutorial_step_id": "tutorial.TSExtractorBelts_2_PlaceExtractors",
+      "progress_changed": false,
+      "progress_delta": 0,
+      "building_count_changed": false,
+      "building_count_delta": 0,
+      "highlight_target_count_changed": false,
+      "highlight_target_count_delta": 0
+    },
+    "outcome": {
+      "classified": false,
+      "kind": "none",
+      "confidence": "no_relevant_delta",
+      "notes": []
+    },
+    "recent_events": [
+      {
+        "tick": 662,
+        "kind": "progress_changed",
+        "from": 0,
+        "to": 1,
+        "delta": 1,
+        "outcome_kind": null,
+        "confidence": null,
+        "previous_tutorial_step_id": null,
+        "current_tutorial_step_id": null,
+        "progress_delta": null,
+        "building_count_delta": null,
+        "reset_reason": null,
+        "trace_epoch": null
+      },
+      {
+        "tick": 662,
+        "kind": "building_count_changed",
+        "from": 0,
+        "to": 1,
+        "delta": 1,
+        "outcome_kind": null,
+        "confidence": null,
+        "previous_tutorial_step_id": null,
+        "current_tutorial_step_id": null,
+        "progress_delta": null,
+        "building_count_delta": null,
+        "reset_reason": null,
+        "trace_epoch": null
+      },
+      {
+        "tick": 662,
+        "kind": "outcome_classified",
+        "from": null,
+        "to": null,
+        "delta": null,
+        "outcome_kind": "partial_success",
+        "confidence": "observed_progress_delta",
+        "previous_tutorial_step_id": "tutorial.TSExtractorBelts_2_PlaceExtractors",
+        "current_tutorial_step_id": "tutorial.TSExtractorBelts_2_PlaceExtractors",
+        "progress_delta": 1,
+        "building_count_delta": 1,
+        "reset_reason": null,
+        "trace_epoch": null
+      }
+    ]
+  },
+  "diagnostics": {
+    "errors": [],
+    "warnings": [
+      "hotbar_runtime_keybinding_unavailable",
+      "hotbar_key_inferred_from_toolbar_path_not_runtime_binding",
+      "highlight_provider_geometry_not_found"
+    ],
+    "unsupported": [
+      "full_map_export_not_implemented",
+      "entity_export_not_implemented",
+      "full_entity_export_not_implemented",
+      "command_ingestion_not_implemented"
+    ]
+  }
+}

@@ -34,6 +34,14 @@ public partial class Main : IMod
     private const string TraceResetOnNonGameplayWarning = "trace_reset_on_non_gameplay";
     private const string TraceResetOnDataUnavailableWarning = "trace_reset_on_observation_data_unavailable";
     private const string SpriteInputHintExtractedWarning = "sprite_input_hint_extracted";
+    private const string SpatialSubstrateIslandsNotFoundWarning = "spatial_substrate_islands_not_found";
+    private const string SpatialSubstrateBoundsNotFoundWarning = "spatial_substrate_bounds_not_found";
+    private const string SpatialSubstrateFootprintNotFoundWarning = "spatial_substrate_footprint_not_found";
+    private const string SpatialSubstrateCoordinateSpaceUnknownWarning = "spatial_substrate_coordinate_space_unknown";
+    private const string SpatialSubstrateCellsTruncatedWarning = "spatial_substrate_cells_truncated";
+    private const string SpatialSubstrateCellsNotExportedUnboundedWarning =
+        "spatial_substrate_cells_not_exported_unbounded";
+    private const string SpatialSubstrateProbeFailedWarning = "spatial_substrate_probe_failed";
     private const string EventAppendFailedWarning = "event_append_failed";
     private const string EventDuplicateSuppressedWarning = "event_duplicate_suppressed";
     private const string EventExportUnavailableWarning = "event_export_unavailable";
@@ -47,6 +55,9 @@ public partial class Main : IMod
     private const int MaxToolbarElements = 200;
     private const int MaxAvailableToolItems = 32;
     private const int MaxPlacedBuildingItems = 32;
+    private const int MaxSpatialSubstrateItems = 32;
+    private const int MaxSpatialSubstrateFootprintCells = 64;
+    private const int MaxSpatialSubstrateFootprintCountProbe = 512;
 
     private readonly ILogger Logger;
     private readonly List<string> DiagnosticErrors = new List<string>();
@@ -63,6 +74,8 @@ public partial class Main : IMod
     private bool FirstReconnaissanceFailureLogged;
     private bool FirstLearningSurfaceSuccessLogged;
     private bool FirstLearningSurfaceFailureLogged;
+    private bool FirstSpatialSubstrateSuccessLogged;
+    private bool FirstSpatialSubstrateFailureLogged;
     private Type GameBootstrapperType;
     private FieldInfo GameBootstrapperOrchestratorField;
     private FieldInfo GameOrchestratorGameField;

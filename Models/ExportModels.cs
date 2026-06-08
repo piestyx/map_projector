@@ -747,6 +747,178 @@ internal static class PlacedBuildingsStatusValues
     public const string Failed = "failed";
 }
 
+internal static class SpatialSubstrateStatusValues
+{
+    public const string NotAttempted = "not_attempted";
+    public const string SkippedNotInGameplay = "skipped_not_in_gameplay";
+    public const string Unavailable = "unavailable";
+    public const string CountOnly = "count_only";
+    public const string Partial = "partial";
+    public const string Available = "available";
+    public const string Failed = "failed";
+}
+
+internal sealed class SpatialSubstrateStatus
+{
+    public bool Attempted;
+    public bool GatedByGameplaySession;
+    public bool Available;
+    public string Status;
+    public string CoordinateSpace;
+    public SpatialSubstrateIslandsSurface Islands;
+    public IReadOnlyList<string> Limitations;
+
+    public static SpatialSubstrateStatus NotAttempted()
+    {
+        return new SpatialSubstrateStatus
+        {
+            Attempted = false,
+            GatedByGameplaySession = true,
+            Available = false,
+            Status = SpatialSubstrateStatusValues.NotAttempted,
+            CoordinateSpace = null,
+            Islands = SpatialSubstrateIslandsSurface.NotAttempted(),
+            Limitations = DefaultLimitations()
+        };
+    }
+
+    public static SpatialSubstrateStatus SkippedNotInGameplay()
+    {
+        return new SpatialSubstrateStatus
+        {
+            Attempted = false,
+            GatedByGameplaySession = true,
+            Available = false,
+            Status = SpatialSubstrateStatusValues.SkippedNotInGameplay,
+            CoordinateSpace = null,
+            Islands = SpatialSubstrateIslandsSurface.NotAttempted(),
+            Limitations = DefaultLimitations()
+        };
+    }
+
+    public static SpatialSubstrateStatus AttemptedStatus()
+    {
+        return new SpatialSubstrateStatus
+        {
+            Attempted = true,
+            GatedByGameplaySession = true,
+            Available = false,
+            Status = SpatialSubstrateStatusValues.Unavailable,
+            CoordinateSpace = null,
+            Islands = SpatialSubstrateIslandsSurface.AttemptedStatus(),
+            Limitations = DefaultLimitations()
+        };
+    }
+
+    private static IReadOnlyList<string> DefaultLimitations()
+    {
+        return new List<string>
+        {
+            "valid_placement_not_inferred",
+            "empty_space_requires_substrate_bounds"
+        };
+    }
+}
+
+internal sealed class SpatialSubstrateIslandsSurface
+{
+    public bool Attempted;
+    public bool Available;
+    public int? Count;
+    public int MaxItems;
+    public IReadOnlyList<SpatialSubstrateIslandItem> Items;
+
+    public static SpatialSubstrateIslandsSurface NotAttempted()
+    {
+        return new SpatialSubstrateIslandsSurface
+        {
+            Attempted = false,
+            Available = false,
+            Count = null,
+            MaxItems = 32,
+            Items = new List<SpatialSubstrateIslandItem>()
+        };
+    }
+
+    public static SpatialSubstrateIslandsSurface AttemptedStatus()
+    {
+        return new SpatialSubstrateIslandsSurface
+        {
+            Attempted = true,
+            Available = false,
+            Count = null,
+            MaxItems = 32,
+            Items = new List<SpatialSubstrateIslandItem>()
+        };
+    }
+}
+
+internal sealed class SpatialSubstrateIslandItem
+{
+    public int Index;
+    public string TypeName;
+    public string DefinitionId;
+    public bool TransformAvailable;
+    public PlacedBuildingPosition Position;
+    public PlacedBuildingOrientation Orientation;
+    public SpatialSubstrateBounds Bounds;
+    public SpatialSubstrateFootprint Footprint;
+    public string SourceSignal;
+    public IReadOnlyList<string> Warnings;
+}
+
+internal sealed class SpatialSubstrateBounds
+{
+    public bool Available;
+    public string CoordinateSpace;
+    public int? MinX;
+    public int? MinY;
+    public int? MinZ;
+    public int? MaxX;
+    public int? MaxY;
+    public int? MaxZ;
+    public string SourceSignal;
+
+    public static SpatialSubstrateBounds Unavailable()
+    {
+        return new SpatialSubstrateBounds
+        {
+            Available = false,
+            CoordinateSpace = null,
+            MinX = null,
+            MinY = null,
+            MinZ = null,
+            MaxX = null,
+            MaxY = null,
+            MaxZ = null,
+            SourceSignal = null
+        };
+    }
+}
+
+internal sealed class SpatialSubstrateFootprint
+{
+    public bool Available;
+    public string CoordinateSpace;
+    public int? CellCount;
+    public int MaxCells;
+    public IReadOnlyList<HighlightTargetCell> Cells;
+    public string SourceSignal;
+
+    public static SpatialSubstrateFootprint Unavailable()
+    {
+        return new SpatialSubstrateFootprint
+        {
+            Available = false,
+            CoordinateSpace = null,
+            CellCount = null,
+            MaxCells = 64,
+            Cells = new List<HighlightTargetCell>(),
+            SourceSignal = null
+        };
+    }
+}
+
 internal sealed class PlacedBuildingsSurface
 {
     public bool Attempted;

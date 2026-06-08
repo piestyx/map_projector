@@ -22,6 +22,7 @@ internal static class HeartbeatJson
         ReconnaissanceStatus reconnaissance,
         LearningSurfaceStatus learningSurface,
         PlacedBuildingsSurface placedBuildings,
+        SpatialSubstrateStatus spatialSubstrate,
         ObservationTraceStatus observationTrace,
         IReadOnlyList<string> errors,
         IReadOnlyList<string> warnings)
@@ -41,6 +42,11 @@ internal static class HeartbeatJson
             placedBuildings = PlacedBuildingsSurface.NotAttempted();
         }
 
+        if (spatialSubstrate == null)
+        {
+            spatialSubstrate = SpatialSubstrateStatus.NotAttempted();
+        }
+
         if (observationTrace == null)
         {
             observationTrace = ObservationTraceStatus.NotAvailable(
@@ -56,7 +62,7 @@ internal static class HeartbeatJson
 
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"1.0\",");
+        json.AppendLine("  \"schema_version\": \"1.1\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -95,6 +101,8 @@ internal static class HeartbeatJson
         AppendLearningSurface(json, learningSurface);
         json.AppendLine(",");
         AppendPlacedBuildings(json, placedBuildings);
+        json.AppendLine(",");
+        AppendSpatialSubstrate(json, spatialSubstrate);
         json.AppendLine(",");
         AppendObservationTrace(json, observationTrace);
         json.AppendLine(",");
@@ -301,6 +309,217 @@ internal static class HeartbeatJson
         AppendNullableStringProperty(json, indent + "  ", "value", orientation.Value, trailingComma: true);
         AppendNullableStringProperty(json, indent + "  ", "raw", orientation.Raw, trailingComma: true);
         AppendNullableStringProperty(json, indent + "  ", "source_signal", orientation.SourceSignal, trailingComma: false);
+        json.Append(indent);
+        json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendSpatialSubstrate(StringBuilder json, SpatialSubstrateStatus spatialSubstrate)
+    {
+        if (spatialSubstrate == null)
+        {
+            spatialSubstrate = SpatialSubstrateStatus.NotAttempted();
+        }
+
+        json.AppendLine("  \"spatial_substrate\": {");
+        AppendJsonBoolProperty(json, "    ", "attempted", spatialSubstrate.Attempted, trailingComma: true);
+        AppendJsonBoolProperty(
+            json,
+            "    ",
+            "gated_by_gameplay_session",
+            spatialSubstrate.GatedByGameplaySession,
+            trailingComma: true);
+        AppendJsonBoolProperty(json, "    ", "available", spatialSubstrate.Available, trailingComma: true);
+        AppendJsonStringProperty(json, "    ", "status", spatialSubstrate.Status, trailingComma: true);
+        AppendNullableStringProperty(
+            json,
+            "    ",
+            "coordinate_space",
+            spatialSubstrate.CoordinateSpace,
+            trailingComma: true);
+        AppendSpatialSubstrateIslandsProperty(json, "    ", "islands", spatialSubstrate.Islands, trailingComma: true);
+        AppendStringArrayProperty(json, "    ", "limitations", spatialSubstrate.Limitations, trailingComma: false);
+        json.Append("  }");
+    }
+
+    private static void AppendSpatialSubstrateIslandsProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        SpatialSubstrateIslandsSurface islands,
+        bool trailingComma)
+    {
+        if (islands == null)
+        {
+            islands = SpatialSubstrateIslandsSurface.NotAttempted();
+        }
+
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.AppendLine(": {");
+        AppendJsonBoolProperty(json, indent + "  ", "attempted", islands.Attempted, trailingComma: true);
+        AppendJsonBoolProperty(json, indent + "  ", "available", islands.Available, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "count", islands.Count, trailingComma: true);
+        AppendJsonIntProperty(json, indent + "  ", "max_items", islands.MaxItems, trailingComma: true);
+        AppendSpatialSubstrateIslandItemsProperty(json, indent + "  ", "items", islands.Items, trailingComma: false);
+        json.Append(indent);
+        json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendSpatialSubstrateIslandItemsProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        IReadOnlyList<SpatialSubstrateIslandItem> items,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (items == null || items.Count == 0)
+        {
+            json.Append("[]");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("[");
+        for (int i = 0; i < items.Count; i++)
+        {
+            SpatialSubstrateIslandItem item = items[i];
+            json.Append(indent);
+            json.AppendLine("  {");
+            AppendJsonIntProperty(json, indent + "    ", "index", item.Index, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "type_name", item.TypeName, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "definition_id", item.DefinitionId, trailingComma: true);
+            AppendJsonBoolProperty(
+                json,
+                indent + "    ",
+                "transform_available",
+                item.TransformAvailable,
+                trailingComma: true);
+            AppendPlacedBuildingPositionProperty(
+                json,
+                indent + "    ",
+                "position",
+                item.Position,
+                trailingComma: true);
+            AppendPlacedBuildingOrientationProperty(
+                json,
+                indent + "    ",
+                "orientation",
+                item.Orientation,
+                trailingComma: true);
+            AppendSpatialSubstrateBoundsProperty(
+                json,
+                indent + "    ",
+                "bounds",
+                item.Bounds,
+                trailingComma: true);
+            AppendSpatialSubstrateFootprintProperty(
+                json,
+                indent + "    ",
+                "footprint",
+                item.Footprint,
+                trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "source_signal", item.SourceSignal, trailingComma: true);
+            AppendStringArrayProperty(json, indent + "    ", "warnings", item.Warnings, trailingComma: false);
+            json.Append(indent);
+            json.Append("  }");
+            if (i < items.Count - 1)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+        }
+
+        json.Append(indent);
+        json.Append("]");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendSpatialSubstrateBoundsProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        SpatialSubstrateBounds bounds,
+        bool trailingComma)
+    {
+        if (bounds == null)
+        {
+            bounds = SpatialSubstrateBounds.Unavailable();
+        }
+
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.AppendLine(": {");
+        AppendJsonBoolProperty(json, indent + "  ", "available", bounds.Available, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "coordinate_space", bounds.CoordinateSpace, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "min_x", bounds.MinX, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "min_y", bounds.MinY, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "min_z", bounds.MinZ, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "max_x", bounds.MaxX, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "max_y", bounds.MaxY, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "max_z", bounds.MaxZ, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "source_signal", bounds.SourceSignal, trailingComma: false);
+        json.Append(indent);
+        json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendSpatialSubstrateFootprintProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        SpatialSubstrateFootprint footprint,
+        bool trailingComma)
+    {
+        if (footprint == null)
+        {
+            footprint = SpatialSubstrateFootprint.Unavailable();
+        }
+
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.AppendLine(": {");
+        AppendJsonBoolProperty(json, indent + "  ", "available", footprint.Available, trailingComma: true);
+        AppendNullableStringProperty(
+            json,
+            indent + "  ",
+            "coordinate_space",
+            footprint.CoordinateSpace,
+            trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "cell_count", footprint.CellCount, trailingComma: true);
+        AppendJsonIntProperty(json, indent + "  ", "max_cells", footprint.MaxCells, trailingComma: true);
+        AppendHighlightTargetCellsProperty(json, indent + "  ", "cells", footprint.Cells, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "source_signal", footprint.SourceSignal, trailingComma: false);
         json.Append(indent);
         json.Append("}");
         if (trailingComma)

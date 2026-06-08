@@ -1,4 +1,4 @@
-# `state.json` Schema `1.0`
+# `state.json` Schema `1.1`
 
 `state.json` is the latest observation snapshot written by the mod bridge to:
 
@@ -162,6 +162,48 @@ Safety boundaries:
 Known limitations:
 - `count` can exceed the number of exported items due to bounding.
 - Item order reflects the current observed enumerable order, not a guaranteed placement chronology.
+
+## Spatial Substrate
+
+Purpose:
+Expose gameplay-gated spatial substrate facts that are safely reachable from live island/map state.
+
+Key fields:
+- `spatial_substrate.attempted`
+- `spatial_substrate.gated_by_gameplay_session`
+- `spatial_substrate.available`
+- `spatial_substrate.status`
+- `spatial_substrate.coordinate_space`
+- `spatial_substrate.islands`
+- `spatial_substrate.limitations`
+
+When attempted:
+Only when gameplay session detection succeeds.
+
+When skipped:
+- `status=skipped_not_in_gameplay` when not confidently in gameplay.
+
+Meaning of `null`:
+- Island `definition_id`, transform coordinates, orientation values, bounds fields, and footprint counts remain `null` when the current safe probe path did not expose them.
+- `coordinate_space` remains `null` when the probe could not establish one exact shared space without conversion.
+
+Meaning of empty arrays:
+- `spatial_substrate.islands.items=[]` means no bounded island items were exported.
+- `footprint.cells=[]` means no bounded footprint cells were exported from the current safe path.
+
+Safety boundaries:
+- Gameplay-gated.
+- Read-only reconnaissance only.
+- No placement validity inference.
+- No empty-space inference.
+- No save mutation or entity control.
+- Coordinates are exported in the exact runtime space exposed by the current API path and are not converted manually.
+
+Known limitations:
+- Island transforms, bounds, and footprint cells are currently exposed in `global_chunk` space when available through the current public model APIs.
+- Footprint cell export is bounded to `64` cells per island.
+- Large or unbounded footprint enumerables can report counts without exporting cells.
+- Missing footprint or bounds data is treated as partial reconnaissance, not as a fatal probe error.
 
 ## Observation Trace
 
