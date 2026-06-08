@@ -24,6 +24,19 @@ public partial class Main
             "state.json");
     }
 
+    private static string ResolveSiblingExportPath(string existingPath, string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(existingPath) || string.IsNullOrWhiteSpace(fileName))
+        {
+            return null;
+        }
+
+        string directory = Path.GetDirectoryName(existingPath);
+        return string.IsNullOrWhiteSpace(directory)
+            ? null
+            : Path.Combine(directory, fileName);
+    }
+
     private string ResolvePersistentRoot()
     {
         string environmentRoot = Environment.GetEnvironmentVariable("SPZ2_PERSISTENT");
@@ -130,6 +143,11 @@ public partial class Main
                 warnings: BuildHeartbeatWarnings(Runtime, reconnaissance, learningSurface, observationTrace));
 
             File.WriteAllText(ExportPath, json, Encoding.UTF8);
+            TryAppendMeaningfulObservationEvent(
+                exportedAtUtc: exportedAtUtc,
+                observationTrace: observationTrace,
+                learningSurface: learningSurface,
+                placedBuildings: placedBuildings);
 
             if (!FirstSuccessfulWriteLogged)
             {

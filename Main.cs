@@ -34,6 +34,9 @@ public partial class Main : IMod
     private const string TraceResetOnNonGameplayWarning = "trace_reset_on_non_gameplay";
     private const string TraceResetOnDataUnavailableWarning = "trace_reset_on_observation_data_unavailable";
     private const string SpriteInputHintExtractedWarning = "sprite_input_hint_extracted";
+    private const string EventAppendFailedWarning = "event_append_failed";
+    private const string EventDuplicateSuppressedWarning = "event_duplicate_suppressed";
+    private const string EventExportUnavailableWarning = "event_export_unavailable";
     private const int MaxTutorialExecutors = 32;
     private const int MaxNestedStringBinders = 8;
     private const int MaxHighlightTargetItems = 16;
@@ -49,6 +52,7 @@ public partial class Main : IMod
     private readonly List<string> DiagnosticErrors = new List<string>();
     private readonly List<string> DiagnosticWarnings = new List<string>();
     private readonly string ExportPath;
+    private readonly string EventLogPath;
     private RewirerHandle TickHandle;
     private bool TickHandleRegistered;
     private bool Disposed;
@@ -78,6 +82,7 @@ public partial class Main : IMod
     private bool ObservationTraceStarted;
     private float SecondsUntilNextHeartbeat = HeartbeatIntervalSeconds;
     private int ExportTick;
+    private string LastWrittenMeaningfulEventIdentity;
 
     public Main(ILogger logger)
     {
@@ -91,6 +96,7 @@ public partial class Main : IMod
             return;
         }
 
+        EventLogPath = ResolveSiblingExportPath(ExportPath, "events.jsonl");
         Logger.Info?.Log($"map_projector heartbeat export path: {ExportPath}");
         RegisterHeartbeatTick();
         WriteHeartbeat();

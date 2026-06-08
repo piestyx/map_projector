@@ -21,6 +21,11 @@ public partial class Main
     {
         AddDiagnostic(DiagnosticErrors, error);
     }
+
+    private void AddDiagnosticWarning(string warning)
+    {
+        AddDiagnostic(DiagnosticWarnings, warning);
+    }
     private void LogRuntimeStatusTransition(RuntimeStatus status)
     {
         if (status.ProbeStatus != RuntimeProbeStatus.ProbeFailed && !FirstProbeSuccessLogged)

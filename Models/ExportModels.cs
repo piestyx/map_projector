@@ -885,3 +885,85 @@ internal sealed class ToolbarElementSnapshot
     public object Element;
     public int[] Path;
 }
+
+internal sealed class MeaningfulEventRecord
+{
+    public string SchemaVersion;
+    public int ExportTick;
+    public string ExportedAtUtc;
+    public string EventKind;
+    public string Confidence;
+    public int TraceEpoch;
+    public MeaningfulEventTutorial Tutorial;
+    public MeaningfulEventTool Tool;
+    public MeaningfulEventDelta Delta;
+    public MeaningfulEventPlacedBuilding PlacedBuilding;
+    public IReadOnlyList<string> Notes;
+}
+
+internal sealed class MeaningfulEventTutorial
+{
+    public string StepId;
+    public string PreviousStepId;
+    public string InstructionTextPlain;
+    public IReadOnlyList<string> InputHints;
+    public int? ProgressBefore;
+    public int? ProgressAfter;
+    public int? ProgressRequired;
+}
+
+internal sealed class MeaningfulEventTool
+{
+    public string Label;
+    public string DefinitionId;
+    public string PlacementInitiatorId;
+    public string InferredHotbarKey;
+}
+
+internal sealed class MeaningfulEventDelta
+{
+    public int? ProgressDelta;
+    public int? BuildingCountDelta;
+}
+
+internal sealed class MeaningfulEventPlacedBuilding
+{
+    public bool Available;
+    public string DefinitionId;
+    public string VariantId;
+    public string Label;
+    public MeaningfulEventPlacedBuildingPosition Position;
+    public string Orientation;
+
+    public static MeaningfulEventPlacedBuilding Unavailable()
+    {
+        return new MeaningfulEventPlacedBuilding
+        {
+            Available = false,
+            DefinitionId = null,
+            VariantId = null,
+            Label = null,
+            Position = MeaningfulEventPlacedBuildingPosition.Unavailable(),
+            Orientation = null
+        };
+    }
+}
+
+internal sealed class MeaningfulEventPlacedBuildingPosition
+{
+    public int? X;
+    public int? Y;
+    public int? Z;
+    public string CoordinateSpace;
+
+    public static MeaningfulEventPlacedBuildingPosition Unavailable()
+    {
+        return new MeaningfulEventPlacedBuildingPosition
+        {
+            X = null,
+            Y = null,
+            Z = null,
+            CoordinateSpace = null
+        };
+    }
+}
