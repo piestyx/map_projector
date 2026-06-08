@@ -1,0 +1,887 @@
+using System;
+using System.Collections.Generic;
+
+namespace mapproj;
+
+internal static class RuntimeProbeStatus
+{
+    public const string NotChecked = "not_checked";
+    public const string RuntimeUnavailable = "runtime_unavailable";
+    public const string RuntimeAvailableNoPlayer = "runtime_available_no_player";
+    public const string RuntimeAvailableNoMapHandle = "runtime_available_no_map_handle";
+    public const string RuntimeAvailableMapHandleOnly = "runtime_available_map_handle_only";
+    public const string GameplaySessionDetected = "gameplay_session_detected";
+    public const string ProbeFailed = "probe_failed";
+}
+
+internal sealed class RuntimeStatus
+{
+    public bool ProbeAttempted;
+    public bool CoreAvailable;
+    public bool LocalPlayerAvailable;
+    public bool CurrentMapHandleAvailable;
+    public bool GameplaySessionDetected;
+    public string GameplaySessionSignal;
+    public string ProbeStatus;
+
+    public static RuntimeStatus NotChecked()
+    {
+        return new RuntimeStatus
+        {
+            ProbeAttempted = false,
+            CoreAvailable = false,
+            LocalPlayerAvailable = false,
+            CurrentMapHandleAvailable = false,
+            GameplaySessionDetected = false,
+            GameplaySessionSignal = null,
+            ProbeStatus = RuntimeProbeStatus.NotChecked
+        };
+    }
+}
+
+internal static class ReconnaissanceStatusValues
+{
+    public const string NotAttempted = "not_attempted";
+    public const string SkippedNotInGameplay = "skipped_not_in_gameplay";
+    public const string Unavailable = "unavailable";
+    public const string Partial = "partial";
+    public const string Available = "available";
+    public const string Failed = "failed";
+}
+
+internal sealed class ReconnaissanceStatus
+{
+    public bool Attempted;
+    public bool GatedByGameplaySession;
+    public string Status;
+    public MapSummaryRecon MapSummary;
+    public TutorialOrObjectiveRecon TutorialOrObjective;
+    public HighlightMarkersRecon HighlightMarkers;
+
+    public static ReconnaissanceStatus NotAttemptedStatus()
+    {
+        return new ReconnaissanceStatus
+        {
+            Attempted = false,
+            GatedByGameplaySession = true,
+            Status = ReconnaissanceStatusValues.NotAttempted,
+            MapSummary = MapSummaryRecon.NotAttemptedStatus(),
+            TutorialOrObjective = TutorialOrObjectiveRecon.NotAttemptedStatus(),
+            HighlightMarkers = HighlightMarkersRecon.NotAttemptedStatus()
+        };
+    }
+
+    public static ReconnaissanceStatus SkippedNotInGameplay()
+    {
+        return new ReconnaissanceStatus
+        {
+            Attempted = false,
+            GatedByGameplaySession = true,
+            Status = ReconnaissanceStatusValues.SkippedNotInGameplay,
+            MapSummary = MapSummaryRecon.NotAttemptedStatus(),
+            TutorialOrObjective = TutorialOrObjectiveRecon.NotAttemptedStatus(),
+            HighlightMarkers = HighlightMarkersRecon.NotAttemptedStatus()
+        };
+    }
+
+    public static ReconnaissanceStatus AttemptedStatus()
+    {
+        return new ReconnaissanceStatus
+        {
+            Attempted = true,
+            GatedByGameplaySession = true,
+            Status = ReconnaissanceStatusValues.Unavailable,
+            MapSummary = MapSummaryRecon.AttemptedStatus(),
+            TutorialOrObjective = TutorialOrObjectiveRecon.AttemptedStatus(),
+            HighlightMarkers = HighlightMarkersRecon.AttemptedStatus()
+        };
+    }
+}
+
+internal sealed class MapSummaryRecon
+{
+    public bool Attempted;
+    public bool Available;
+    public string TypeName;
+    public int? EntityCount;
+    public int? IslandCount;
+    public int? BuildingCount;
+
+    public static MapSummaryRecon NotAttemptedStatus()
+    {
+        return new MapSummaryRecon
+        {
+            Attempted = false,
+            Available = false,
+            TypeName = null,
+            EntityCount = null,
+            IslandCount = null,
+            BuildingCount = null
+        };
+    }
+
+    public static MapSummaryRecon AttemptedStatus()
+    {
+        return new MapSummaryRecon
+        {
+            Attempted = true,
+            Available = false,
+            TypeName = null,
+            EntityCount = null,
+            IslandCount = null,
+            BuildingCount = null
+        };
+    }
+}
+
+internal sealed class TutorialOrObjectiveRecon
+{
+    public bool Attempted;
+    public bool Available;
+    public string InstructionText;
+    public string SourceSignal;
+
+    public static TutorialOrObjectiveRecon NotAttemptedStatus()
+    {
+        return new TutorialOrObjectiveRecon
+        {
+            Attempted = false,
+            Available = false,
+            InstructionText = null,
+            SourceSignal = null
+        };
+    }
+
+    public static TutorialOrObjectiveRecon AttemptedStatus()
+    {
+        return new TutorialOrObjectiveRecon
+        {
+            Attempted = true,
+            Available = false,
+            InstructionText = null,
+            SourceSignal = null
+        };
+    }
+}
+
+internal sealed class HighlightMarkersRecon
+{
+    public bool Attempted;
+    public bool Available;
+    public int? MarkerCount;
+    public string SourceSignal;
+
+    public static HighlightMarkersRecon NotAttemptedStatus()
+    {
+        return new HighlightMarkersRecon
+        {
+            Attempted = false,
+            Available = false,
+            MarkerCount = null,
+            SourceSignal = null
+        };
+    }
+
+    public static HighlightMarkersRecon AttemptedStatus()
+    {
+        return new HighlightMarkersRecon
+        {
+            Attempted = true,
+            Available = false,
+            MarkerCount = null,
+            SourceSignal = null
+        };
+    }
+}
+
+internal static class LearningSurfaceStatusValues
+{
+    public const string NotAttempted = "not_attempted";
+    public const string SkippedNotInGameplay = "skipped_not_in_gameplay";
+    public const string Unavailable = "unavailable";
+    public const string Partial = "partial";
+    public const string Available = "available";
+    public const string Failed = "failed";
+}
+
+internal sealed class LearningSurfaceStatus
+{
+    public bool Attempted;
+    public bool GatedByGameplaySession;
+    public string Status;
+    public LearningTutorialSurface Tutorial;
+    public LearningHighlightTargetsSurface HighlightTargets;
+    public LearningAvailableToolsSurface AvailableTools;
+
+    public static LearningSurfaceStatus NotAttemptedStatus()
+    {
+        return new LearningSurfaceStatus
+        {
+            Attempted = false,
+            GatedByGameplaySession = true,
+            Status = LearningSurfaceStatusValues.NotAttempted,
+            Tutorial = LearningTutorialSurface.Unavailable(),
+            HighlightTargets = LearningHighlightTargetsSurface.Unavailable(),
+            AvailableTools = LearningAvailableToolsSurface.NotAttempted()
+        };
+    }
+
+    public static LearningSurfaceStatus SkippedNotInGameplay()
+    {
+        return new LearningSurfaceStatus
+        {
+            Attempted = false,
+            GatedByGameplaySession = true,
+            Status = LearningSurfaceStatusValues.SkippedNotInGameplay,
+            Tutorial = LearningTutorialSurface.Unavailable(),
+            HighlightTargets = LearningHighlightTargetsSurface.Unavailable(),
+            AvailableTools = LearningAvailableToolsSurface.NotAttempted()
+        };
+    }
+
+    public static LearningSurfaceStatus AttemptedStatus()
+    {
+        return new LearningSurfaceStatus
+        {
+            Attempted = true,
+            GatedByGameplaySession = true,
+            Status = LearningSurfaceStatusValues.Unavailable,
+            Tutorial = LearningTutorialSurface.Unavailable(),
+            HighlightTargets = LearningHighlightTargetsSurface.Unavailable(),
+            AvailableTools = LearningAvailableToolsSurface.AttemptedUnavailable()
+        };
+    }
+}
+
+internal sealed class LearningTutorialSurface
+{
+    public bool Available;
+    public string StepId;
+    public string InstructionLazyText;
+    public string InstructionText;
+    public string InstructionTextPlain;
+    public string InstructionTextKey;
+    public int? ProgressCurrent;
+    public int? ProgressRequired;
+    public LearningProgressSurface Progress;
+    public IReadOnlyList<InputHintSurface> InputHints;
+    public string SourceSignal;
+
+    public static LearningTutorialSurface Unavailable()
+    {
+        return new LearningTutorialSurface
+        {
+            Available = false,
+            StepId = null,
+            InstructionLazyText = null,
+            InstructionText = null,
+            InstructionTextPlain = null,
+            InstructionTextKey = null,
+            ProgressCurrent = null,
+            ProgressRequired = null,
+            Progress = LearningProgressSurface.Unavailable(),
+            InputHints = new List<InputHintSurface>(),
+            SourceSignal = null
+        };
+    }
+}
+
+internal sealed class InputHintSurface
+{
+    public string Kind;
+    public string Name;
+    public string Source;
+}
+
+internal sealed class LearningProgressSurface
+{
+    public bool Available;
+    public int? Current;
+    public int? Required;
+    public bool Complete;
+    public double? Ratio;
+
+    public static LearningProgressSurface Unavailable()
+    {
+        return new LearningProgressSurface
+        {
+            Available = false,
+            Current = null,
+            Required = null,
+            Complete = false,
+            Ratio = null
+        };
+    }
+
+    public static LearningProgressSurface From(int current, int required)
+    {
+        return new LearningProgressSurface
+        {
+            Available = true,
+            Current = current,
+            Required = required,
+            Complete = required > 0 && current >= required,
+            Ratio = required > 0 ? (double)current / required : null
+        };
+    }
+}
+
+internal sealed class LearningHighlightTargetsSurface
+{
+    public bool Available;
+    public int Count;
+    public IReadOnlyList<LearningHighlightTargetItem> Items;
+
+    public static LearningHighlightTargetsSurface Unavailable()
+    {
+        return new LearningHighlightTargetsSurface
+        {
+            Available = false,
+            Count = 0,
+            Items = new List<LearningHighlightTargetItem>()
+        };
+    }
+}
+
+internal sealed class LearningHighlightTargetItem
+{
+    public string TypeName;
+    public string TargetKey;
+    public string TargetLabel;
+    public bool? MatchesAvailableTool;
+    public int? MatchingToolIndex;
+    public string MatchingToolKey;
+    public bool PlacementGeometryAvailable;
+    public string PlacementGeometryStatus;
+    public int? CellCount;
+    public HighlightTargetBounds Bounds;
+    public IReadOnlyList<HighlightTargetCell> Cells;
+    public string PlacementGeometrySourceSignal;
+    public IReadOnlyList<string> Warnings;
+    public string SourceSignal;
+}
+
+internal static class PlacementGeometryStatusValues
+{
+    public const string NotAttempted = "not_attempted";
+    public const string Unavailable = "unavailable";
+    public const string CountOnly = "count_only";
+    public const string BoundsOnly = "bounds_only";
+    public const string CellsAvailable = "cells_available";
+    public const string Available = "available";
+    public const string Failed = "failed";
+}
+
+internal sealed class HighlightTargetBounds
+{
+    public bool Available;
+    public string CoordinateSpace;
+    public int? MinX;
+    public int? MinY;
+    public int? MinZ;
+    public int? MaxX;
+    public int? MaxY;
+    public int? MaxZ;
+
+    public static HighlightTargetBounds Unavailable()
+    {
+        return new HighlightTargetBounds
+        {
+            Available = false,
+            CoordinateSpace = null,
+            MinX = null,
+            MinY = null,
+            MinZ = null,
+            MaxX = null,
+            MaxY = null,
+            MaxZ = null
+        };
+    }
+}
+
+internal sealed class HighlightTargetCell
+{
+    public int X;
+    public int Y;
+    public int? Z;
+    public string CoordinateSpace;
+    public string SourceSignal;
+}
+
+internal sealed class HighlightGeometryCandidate
+{
+    public IReadOnlyList<string> KeySignals;
+    public IReadOnlyList<HighlightTargetCell> Cells;
+    public int? CellCount;
+    public HighlightTargetBounds Bounds;
+    public string SourceSignal;
+}
+
+internal static class ObservationOutcomeKinds
+{
+    public const string None = "none";
+    public const string PartialSuccess = "partial_success";
+    public const string TaskComplete = "task_complete";
+    public const string PossibleFailureOrRecovery = "possible_failure_or_recovery";
+    public const string ManualStateChangeObserved = "manual_state_change_observed";
+    public const string UnknownChange = "unknown_change";
+}
+
+internal sealed class ObservationTraceStatus
+{
+    public bool Available;
+    public int Tick;
+    public int? PreviousTick;
+    public int TraceEpoch;
+    public string ResetReason;
+    public ObservationSnapshot Current;
+    public ObservationSnapshot Previous;
+    public ObservationTraceDelta Delta;
+    public ObservationTraceOutcome Outcome;
+    public IReadOnlyList<ObservationTraceEvent> RecentEvents;
+
+    public static ObservationTraceStatus NotAvailable(
+        int tick,
+        int? previousTick,
+        int traceEpoch,
+        string resetReason,
+        ObservationSnapshot current,
+        ObservationSnapshot previous,
+        IReadOnlyList<string> notes,
+        IReadOnlyList<ObservationTraceEvent> recentEvents)
+    {
+        return new ObservationTraceStatus
+        {
+            Available = false,
+            Tick = tick,
+            PreviousTick = previousTick,
+            TraceEpoch = traceEpoch,
+            ResetReason = resetReason,
+            Current = current ?? ObservationSnapshot.Empty(tick),
+            Previous = previous,
+            Delta = ObservationTraceDelta.Empty(),
+            Outcome = ObservationTraceOutcome.Unclassified(
+                kind: ObservationOutcomeKinds.None,
+                confidence: "not_available",
+                notes: notes),
+            RecentEvents = recentEvents == null
+                ? new List<ObservationTraceEvent>()
+                : new List<ObservationTraceEvent>(recentEvents)
+        };
+    }
+}
+
+internal sealed class ObservationSnapshot
+{
+    public int Tick;
+    public string TutorialStepId;
+    public int? ProgressCurrent;
+    public int? ProgressRequired;
+    public bool ProgressComplete;
+    public int? BuildingCount;
+    public int? HighlightTargetCount;
+
+    public static ObservationSnapshot Empty(int tick)
+    {
+        return new ObservationSnapshot
+        {
+            Tick = tick,
+            TutorialStepId = null,
+            ProgressCurrent = null,
+            ProgressRequired = null,
+            ProgressComplete = false,
+            BuildingCount = null,
+            HighlightTargetCount = null
+        };
+    }
+}
+
+internal sealed class ObservationTraceDelta
+{
+    public bool TutorialStepChanged;
+    public string PreviousTutorialStepId;
+    public string CurrentTutorialStepId;
+    public bool ProgressChanged;
+    public int? ProgressDelta;
+    public bool BuildingCountChanged;
+    public int? BuildingCountDelta;
+    public bool HighlightTargetCountChanged;
+    public int? HighlightTargetCountDelta;
+
+    public static ObservationTraceDelta Empty()
+    {
+        return new ObservationTraceDelta
+        {
+            TutorialStepChanged = false,
+            PreviousTutorialStepId = null,
+            CurrentTutorialStepId = null,
+            ProgressChanged = false,
+            ProgressDelta = null,
+            BuildingCountChanged = false,
+            BuildingCountDelta = null,
+            HighlightTargetCountChanged = false,
+            HighlightTargetCountDelta = null
+        };
+    }
+}
+
+internal sealed class ObservationTraceOutcome
+{
+    public bool Classified;
+    public string Kind;
+    public string Confidence;
+    public IReadOnlyList<string> Notes;
+
+    public static ObservationTraceOutcome CreateClassified(
+        string kind,
+        string confidence,
+        IReadOnlyList<string> notes)
+    {
+        return new ObservationTraceOutcome
+        {
+            Classified = true,
+            Kind = kind,
+            Confidence = confidence,
+            Notes = notes ?? new List<string>()
+        };
+    }
+
+    public static ObservationTraceOutcome Unclassified(
+        string kind,
+        string confidence,
+        IReadOnlyList<string> notes)
+    {
+        return new ObservationTraceOutcome
+        {
+            Classified = false,
+            Kind = kind,
+            Confidence = confidence,
+            Notes = notes ?? new List<string>()
+        };
+    }
+}
+
+internal sealed class ObservationTraceEvent
+{
+    public int Tick;
+    public string Kind;
+    public int? FromInt;
+    public int? ToInt;
+    public string FromString;
+    public string ToStringValue;
+    public int? Delta;
+    public string OutcomeKind;
+    public string Confidence;
+    public string PreviousTutorialStepId;
+    public string CurrentTutorialStepId;
+    public int? ProgressDelta;
+    public int? BuildingCountDelta;
+    public string ResetReason;
+    public int? TraceEpoch;
+
+    public static ObservationTraceEvent IntEvent(
+        int tick,
+        string kind,
+        int? from,
+        int? to,
+        int? delta)
+    {
+        return new ObservationTraceEvent
+        {
+            Tick = tick,
+            Kind = kind,
+            FromInt = from,
+            ToInt = to,
+            FromString = null,
+            ToStringValue = null,
+            Delta = delta,
+            OutcomeKind = null,
+            Confidence = null,
+            PreviousTutorialStepId = null,
+            CurrentTutorialStepId = null,
+            ProgressDelta = null,
+            BuildingCountDelta = null,
+            ResetReason = null,
+            TraceEpoch = null
+        };
+    }
+
+    public static ObservationTraceEvent StringEvent(
+        int tick,
+        string kind,
+        string from,
+        string to)
+    {
+        return new ObservationTraceEvent
+        {
+            Tick = tick,
+            Kind = kind,
+            FromInt = null,
+            ToInt = null,
+            FromString = from,
+            ToStringValue = to,
+            Delta = null,
+            OutcomeKind = null,
+            Confidence = null,
+            PreviousTutorialStepId = null,
+            CurrentTutorialStepId = null,
+            ProgressDelta = null,
+            BuildingCountDelta = null,
+            ResetReason = null,
+            TraceEpoch = null
+        };
+    }
+
+    public static ObservationTraceEvent OutcomeEvent(
+        int tick,
+        ObservationTraceOutcome outcome,
+        ObservationSnapshot previous,
+        ObservationSnapshot current,
+        ObservationTraceDelta delta)
+    {
+        return new ObservationTraceEvent
+        {
+            Tick = tick,
+            Kind = "outcome_classified",
+            FromInt = null,
+            ToInt = null,
+            FromString = null,
+            ToStringValue = null,
+            Delta = null,
+            OutcomeKind = outcome?.Kind,
+            Confidence = outcome?.Confidence,
+            PreviousTutorialStepId = previous?.TutorialStepId,
+            CurrentTutorialStepId = current?.TutorialStepId,
+            ProgressDelta = delta?.ProgressDelta,
+            BuildingCountDelta = delta?.BuildingCountDelta,
+            ResetReason = null,
+            TraceEpoch = null
+        };
+    }
+
+    public static ObservationTraceEvent ResetEvent(
+        int tick,
+        string reason,
+        int traceEpoch)
+    {
+        return new ObservationTraceEvent
+        {
+            Tick = tick,
+            Kind = "trace_reset",
+            FromInt = null,
+            ToInt = null,
+            FromString = null,
+            ToStringValue = null,
+            Delta = null,
+            OutcomeKind = null,
+            Confidence = null,
+            PreviousTutorialStepId = null,
+            CurrentTutorialStepId = null,
+            ProgressDelta = null,
+            BuildingCountDelta = null,
+            ResetReason = reason,
+            TraceEpoch = traceEpoch
+        };
+    }
+}
+
+internal sealed class LearningAvailableToolsSurface
+{
+    public bool Attempted;
+    public bool Available;
+    public IReadOnlyList<LearningToolItem> Items;
+
+    public static LearningAvailableToolsSurface NotAttempted()
+    {
+        return new LearningAvailableToolsSurface
+        {
+            Attempted = false,
+            Available = false,
+            Items = new List<LearningToolItem>()
+        };
+    }
+
+    public static LearningAvailableToolsSurface AttemptedUnavailable()
+    {
+        return new LearningAvailableToolsSurface
+        {
+            Attempted = true,
+            Available = false,
+            Items = new List<LearningToolItem>()
+        };
+    }
+}
+
+internal sealed class LearningToolItem
+{
+    public int? Slot;
+    public string Key;
+    public int? InferredHotbarSlot;
+    public string InferredHotbarKey;
+    public string HotbarInferenceSource;
+    public string HotbarInferenceConfidence;
+    public string Label;
+    public string LabelKey;
+    public string TitleLazyText;
+    public string DefinitionId;
+    public string PlacementInitiatorId;
+    public string BuildingOrToolKey;
+    public string ContentKey;
+    public int? ToolbarIndex;
+    public string ToolbarPath;
+    public int[] ToolbarPathIndices;
+    public int? ToolbarCategoryIndex;
+    public int? ToolbarChildIndex;
+    public string TypeName;
+    public string SourceSignal;
+}
+
+internal static class PlacedBuildingsStatusValues
+{
+    public const string NotAttempted = "not_attempted";
+    public const string SkippedNotInGameplay = "skipped_not_in_gameplay";
+    public const string Unavailable = "unavailable";
+    public const string CountOnly = "count_only";
+    public const string Partial = "partial";
+    public const string Available = "available";
+    public const string Failed = "failed";
+}
+
+internal sealed class PlacedBuildingsSurface
+{
+    public bool Attempted;
+    public bool GatedByGameplaySession;
+    public bool Available;
+    public string Status;
+    public int? Count;
+    public int MaxItems;
+    public IReadOnlyList<PlacedBuildingItem> Items;
+    public string SourceSignal;
+
+    public static PlacedBuildingsSurface NotAttempted()
+    {
+        return new PlacedBuildingsSurface
+        {
+            Attempted = false,
+            GatedByGameplaySession = true,
+            Available = false,
+            Status = PlacedBuildingsStatusValues.NotAttempted,
+            Count = null,
+            MaxItems = 32,
+            Items = new List<PlacedBuildingItem>(),
+            SourceSignal = null
+        };
+    }
+
+    public static PlacedBuildingsSurface SkippedNotInGameplay()
+    {
+        return new PlacedBuildingsSurface
+        {
+            Attempted = false,
+            GatedByGameplaySession = true,
+            Available = false,
+            Status = PlacedBuildingsStatusValues.SkippedNotInGameplay,
+            Count = null,
+            MaxItems = 32,
+            Items = new List<PlacedBuildingItem>(),
+            SourceSignal = null
+        };
+    }
+
+    public static PlacedBuildingsSurface AttemptedStatus()
+    {
+        return new PlacedBuildingsSurface
+        {
+            Attempted = true,
+            GatedByGameplaySession = true,
+            Available = false,
+            Status = PlacedBuildingsStatusValues.Unavailable,
+            Count = null,
+            MaxItems = 32,
+            Items = new List<PlacedBuildingItem>(),
+            SourceSignal = null
+        };
+    }
+}
+
+internal sealed class PlacedBuildingItem
+{
+    public int Index;
+    public string TypeName;
+    public string DefinitionId;
+    public string VariantId;
+    public string Label;
+    public PlacedBuildingPosition TransformPosition;
+    public PlacedBuildingOrientation Orientation;
+    public bool MatchesCurrentTutorialTool;
+    public int? MatchingToolIndex;
+    public string MatchingToolKey;
+    public string SourceSignal;
+}
+
+internal sealed class PlacedBuildingPosition
+{
+    public bool Available;
+    public int? X;
+    public int? Y;
+    public int? Z;
+    public string CoordinateSpace;
+    public string SourceSignal;
+
+    public static PlacedBuildingPosition Unavailable()
+    {
+        return new PlacedBuildingPosition
+        {
+            Available = false,
+            X = null,
+            Y = null,
+            Z = null,
+            CoordinateSpace = null,
+            SourceSignal = null
+        };
+    }
+}
+
+internal sealed class PlacedBuildingOrientation
+{
+    public bool Available;
+    public string Value;
+    public string Raw;
+    public string SourceSignal;
+
+    public static PlacedBuildingOrientation Unavailable()
+    {
+        return new PlacedBuildingOrientation
+        {
+            Available = false,
+            Value = null,
+            Raw = null,
+            SourceSignal = null
+        };
+    }
+}
+
+internal sealed class PlacedBuildingToolMatch
+{
+    public bool Matched;
+    public int? MatchingToolIndex;
+    public string MatchingToolKey;
+    public string Label;
+
+    public static PlacedBuildingToolMatch None()
+    {
+        return new PlacedBuildingToolMatch
+        {
+            Matched = false,
+            MatchingToolIndex = null,
+            MatchingToolKey = null,
+            Label = null
+        };
+    }
+}
+
+internal sealed class ToolbarElementSnapshot
+{
+    public object Element;
+    public int[] Path;
+}
