@@ -362,6 +362,57 @@ public partial class Main
                     }
                 }
             }
+
+            if (spatialSubstrate.ExternalFile == null || !spatialSubstrate.ExternalFile.Available)
+            {
+                AddDiagnostic(warnings, SpatialSubstrateExternalFileUnavailableWarning);
+            }
+        }
+
+        return warnings;
+    }
+
+    private IReadOnlyList<string> BuildSpatialSubstrateWarnings(SpatialSubstrateStatus spatialSubstrate)
+    {
+        List<string> warnings = new List<string>(DiagnosticWarnings);
+        if (spatialSubstrate == null)
+        {
+            return warnings;
+        }
+
+        if (spatialSubstrate.Status == SpatialSubstrateStatusValues.Failed)
+        {
+            AddDiagnostic(warnings, SpatialSubstrateProbeFailedWarning);
+        }
+
+        if (spatialSubstrate.Islands == null || !spatialSubstrate.Islands.Available)
+        {
+            AddDiagnostic(warnings, SpatialSubstrateIslandsNotFoundWarning);
+        }
+
+        if (string.IsNullOrWhiteSpace(spatialSubstrate.CoordinateSpace))
+        {
+            AddDiagnostic(warnings, SpatialSubstrateCoordinateSpaceUnknownWarning);
+        }
+
+        IReadOnlyList<SpatialSubstrateIslandItem> items = spatialSubstrate.Islands?.Items;
+        if (items == null)
+        {
+            return warnings;
+        }
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            IReadOnlyList<string> itemWarnings = items[i]?.Warnings;
+            if (itemWarnings == null)
+            {
+                continue;
+            }
+
+            for (int j = 0; j < itemWarnings.Count; j++)
+            {
+                AddDiagnostic(warnings, itemWarnings[j]);
+            }
         }
 
         return warnings;

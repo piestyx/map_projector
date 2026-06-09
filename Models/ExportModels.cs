@@ -766,6 +766,7 @@ internal sealed class SpatialSubstrateStatus
     public string Status;
     public string CoordinateSpace;
     public SpatialSubstrateIslandsSurface Islands;
+    public SpatialSubstrateExternalFileReference ExternalFile;
     public IReadOnlyList<string> Limitations;
 
     public static SpatialSubstrateStatus NotAttempted()
@@ -778,6 +779,7 @@ internal sealed class SpatialSubstrateStatus
             Status = SpatialSubstrateStatusValues.NotAttempted,
             CoordinateSpace = null,
             Islands = SpatialSubstrateIslandsSurface.NotAttempted(),
+            ExternalFile = SpatialSubstrateExternalFileReference.CreateUnavailable(),
             Limitations = DefaultLimitations()
         };
     }
@@ -792,6 +794,7 @@ internal sealed class SpatialSubstrateStatus
             Status = SpatialSubstrateStatusValues.SkippedNotInGameplay,
             CoordinateSpace = null,
             Islands = SpatialSubstrateIslandsSurface.NotAttempted(),
+            ExternalFile = SpatialSubstrateExternalFileReference.CreateUnavailable(),
             Limitations = DefaultLimitations()
         };
     }
@@ -806,6 +809,7 @@ internal sealed class SpatialSubstrateStatus
             Status = SpatialSubstrateStatusValues.Unavailable,
             CoordinateSpace = null,
             Islands = SpatialSubstrateIslandsSurface.AttemptedStatus(),
+            ExternalFile = SpatialSubstrateExternalFileReference.CreateUnavailable(),
             Limitations = DefaultLimitations()
         };
     }
@@ -826,6 +830,7 @@ internal sealed class SpatialSubstrateIslandsSurface
     public bool Available;
     public int? Count;
     public int MaxItems;
+    public bool ItemsInlined;
     public IReadOnlyList<SpatialSubstrateIslandItem> Items;
 
     public static SpatialSubstrateIslandsSurface NotAttempted()
@@ -836,6 +841,7 @@ internal sealed class SpatialSubstrateIslandsSurface
             Available = false,
             Count = null,
             MaxItems = 32,
+            ItemsInlined = false,
             Items = new List<SpatialSubstrateIslandItem>()
         };
     }
@@ -848,7 +854,29 @@ internal sealed class SpatialSubstrateIslandsSurface
             Available = false,
             Count = null,
             MaxItems = 32,
+            ItemsInlined = false,
             Items = new List<SpatialSubstrateIslandItem>()
+        };
+    }
+}
+
+internal sealed class SpatialSubstrateExternalFileReference
+{
+    public bool Available;
+    public string Path;
+    public string SchemaVersion;
+    public int? ExportTick;
+    public string ExportedAtUtc;
+
+    public static SpatialSubstrateExternalFileReference CreateUnavailable()
+    {
+        return new SpatialSubstrateExternalFileReference
+        {
+            Available = false,
+            Path = "spatial_substrate.json",
+            SchemaVersion = "spatial_substrate.0.1",
+            ExportTick = null,
+            ExportedAtUtc = null
         };
     }
 }

@@ -1,4 +1,4 @@
-# `state.json` Schema `1.1`
+# `state.json` Schema `1.2`
 
 `state.json` is the latest observation snapshot written by the mod bridge to:
 
@@ -175,6 +175,7 @@ Key fields:
 - `spatial_substrate.status`
 - `spatial_substrate.coordinate_space`
 - `spatial_substrate.islands`
+- `spatial_substrate.external_file`
 - `spatial_substrate.limitations`
 
 When attempted:
@@ -188,8 +189,7 @@ Meaning of `null`:
 - `coordinate_space` remains `null` when the probe could not establish one exact shared space without conversion.
 
 Meaning of empty arrays:
-- `spatial_substrate.islands.items=[]` means no bounded island items were exported.
-- `footprint.cells=[]` means no bounded footprint cells were exported from the current safe path.
+- `spatial_substrate.islands.items=[]` means island items are not inlined into `state.json`.
 
 Safety boundaries:
 - Gameplay-gated.
@@ -200,10 +200,9 @@ Safety boundaries:
 - Coordinates are exported in the exact runtime space exposed by the current API path and are not converted manually.
 
 Known limitations:
-- Island transforms, bounds, and footprint cells are currently exposed in `global_chunk` space when available through the current public model APIs.
-- Footprint cell export is bounded to `64` cells per island.
-- Large or unbounded footprint enumerables can report counts without exporting cells.
-- Missing footprint or bounds data is treated as partial reconnaissance, not as a fatal probe error.
+- `state.json` now carries only a compact spatial substrate summary.
+- Full island items are written to `spatial_substrate.json`.
+- Buildings use `global_tile` while substrate currently uses `global_chunk`; no conversion is performed.
 
 ## Observation Trace
 

@@ -133,6 +133,16 @@ public partial class Main
                 Directory.CreateDirectory(exportDirectory);
             }
 
+            ApplySpatialSubstrateExportMetadata(
+                spatialSubstrate,
+                exportTick: ExportTick,
+                exportedAtUtc: exportedAtUtc,
+                available: false);
+            TryWriteSpatialSubstrateExport(
+                exportTick: ExportTick,
+                exportedAtUtc: exportedAtUtc,
+                spatialSubstrate: spatialSubstrate);
+
             string json = HeartbeatJson.Serialize(
                 exportTick: ExportTick,
                 exportedAtUtc: exportedAtUtc,
@@ -150,7 +160,7 @@ public partial class Main
                     spatialSubstrate,
                     observationTrace));
 
-            File.WriteAllText(ExportPath, json, Encoding.UTF8);
+            WriteTextFileAtomically(ExportPath, json);
             TryAppendMeaningfulObservationEvent(
                 exportedAtUtc: exportedAtUtc,
                 observationTrace: observationTrace,
@@ -168,5 +178,81 @@ public partial class Main
             AddDiagnosticError($"heartbeat_write_failed:{ex.GetType().Name}:{ex.Message}");
             LogWriteFailure(ex);
         }
+    }
+
+    private void TryWriteSpatialSubstrateExport(
+        int exportTick,
+        DateTime exportedAtUtc,
+        SpatialSubstrateStatus spatialSubstrate)
+    {
+        if (SpatialSubstrateExportPath == null)
+        {
+            AddDiagnosticWarning(SpatialSubstrateExportFailedWarning);
+            AddDiagnosticWarning(SpatialSubstrateExternalFileUnavailableWarning);
+            ApplySpatialSubstrateExportMetadata(spatialSubstrate, exportTick, exportedAtUtc, available: false);
+            return;
+        }
+
+        try
+        {
+            string json = SpatialSubstrateJson.Serialize(
+                exportTick: exportTick,
+                exportedAtUtc: exportedAtUtc,
+                spatialSubstrate: spatialSubstrate,
+                errors: DiagnosticErrors,
+                warnings: BuildSpatialSubstrateWarnings(spatialSubstrate));
+            WriteTextFileAtomically(SpatialSubstrateExportPath, json);
+            ApplySpatialSubstrateExportMetadata(spatialSubstrate, exportTick, exportedAtUtc, available: true);
+        }
+        catch (Exception ex)
+        {
+            AddDiagnosticWarning(SpatialSubstrateExportFailedWarning);
+            AddDiagnosticWarning(SpatialSubstrateExternalFileUnavailableWarning);
+            AddDiagnosticError($"spatial_substrate_export_failed:{ex.GetType().Name}:{ex.Message}");
+            ApplySpatialSubstrateExportMetadata(spatialSubstrate, exportTick, exportedAtUtc, available: false);
+            Logger.Error?.Log($"map_projector spatial substrate export failed: {ex}");
+        }
+    }
+
+    private void ApplySpatialSubstrateExportMetadata(
+        SpatialSubstrateStatus spatialSubstrate,
+        int exportTick,
+        DateTime exportedAtUtc,
+        bool available)
+    {
+        if (spatialSubstrate == null)
+        {
+            return;
+        }
+
+        if (spatialSubstrate.ExternalFile == null)
+        {
+            spatialSubstrate.ExternalFile = SpatialSubstrateExternalFileReference.CreateUnavailable();
+        }
+
+        spatialSubstrate.ExternalFile.Available = available;
+        spatialSubstrate.ExternalFile.Path = "spatial_substrate.json";
+        spatialSubstrate.ExternalFile.SchemaVersion = "spatial_substrate.0.1";
+        spatialSubstrate.ExternalFile.ExportTick = exportTick;
+        spatialSubstrate.ExternalFile.ExportedAtUtc =
+            exportedAtUtc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+    }
+
+    private static void WriteTextFileAtomically(string path, string contents)
+    {
+        string directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        string tempPath = path + ".tmp";
+        File.WriteAllText(tempPath, contents, Encoding.UTF8);
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+
+        File.Move(tempPath, path);
     }
 }

@@ -62,7 +62,7 @@ internal static class HeartbeatJson
 
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"1.1\",");
+        json.AppendLine("  \"schema_version\": \"1.2\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -343,6 +343,12 @@ internal static class HeartbeatJson
             spatialSubstrate.CoordinateSpace,
             trailingComma: true);
         AppendSpatialSubstrateIslandsProperty(json, "    ", "islands", spatialSubstrate.Islands, trailingComma: true);
+        AppendSpatialSubstrateExternalFileProperty(
+            json,
+            "    ",
+            "external_file",
+            spatialSubstrate.ExternalFile,
+            trailingComma: true);
         AppendStringArrayProperty(json, "    ", "limitations", spatialSubstrate.Limitations, trailingComma: false);
         json.Append("  }");
     }
@@ -366,7 +372,53 @@ internal static class HeartbeatJson
         AppendJsonBoolProperty(json, indent + "  ", "available", islands.Available, trailingComma: true);
         AppendNullableIntProperty(json, indent + "  ", "count", islands.Count, trailingComma: true);
         AppendJsonIntProperty(json, indent + "  ", "max_items", islands.MaxItems, trailingComma: true);
-        AppendSpatialSubstrateIslandItemsProperty(json, indent + "  ", "items", islands.Items, trailingComma: false);
+        AppendJsonBoolProperty(json, indent + "  ", "items_inlined", islands.ItemsInlined, trailingComma: true);
+        AppendSpatialSubstrateIslandItemsProperty(
+            json,
+            indent + "  ",
+            "items",
+            new List<SpatialSubstrateIslandItem>(),
+            trailingComma: false);
+        json.Append(indent);
+        json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendSpatialSubstrateExternalFileProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        SpatialSubstrateExternalFileReference externalFile,
+        bool trailingComma)
+    {
+        if (externalFile == null)
+        {
+            externalFile = SpatialSubstrateExternalFileReference.CreateUnavailable();
+        }
+
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.AppendLine(": {");
+        AppendJsonBoolProperty(json, indent + "  ", "available", externalFile.Available, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "path", externalFile.Path, trailingComma: true);
+        AppendNullableStringProperty(
+            json,
+            indent + "  ",
+            "schema_version",
+            externalFile.SchemaVersion,
+            trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "export_tick", externalFile.ExportTick, trailingComma: true);
+        AppendNullableStringProperty(
+            json,
+            indent + "  ",
+            "exported_at_utc",
+            externalFile.ExportedAtUtc,
+            trailingComma: false);
         json.Append(indent);
         json.Append("}");
         if (trailingComma)

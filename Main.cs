@@ -42,6 +42,8 @@ public partial class Main : IMod
     private const string SpatialSubstrateCellsNotExportedUnboundedWarning =
         "spatial_substrate_cells_not_exported_unbounded";
     private const string SpatialSubstrateProbeFailedWarning = "spatial_substrate_probe_failed";
+    private const string SpatialSubstrateExportFailedWarning = "spatial_substrate_export_failed";
+    private const string SpatialSubstrateExternalFileUnavailableWarning = "spatial_substrate_external_file_unavailable";
     private const string EventAppendFailedWarning = "event_append_failed";
     private const string EventDuplicateSuppressedWarning = "event_duplicate_suppressed";
     private const string EventExportUnavailableWarning = "event_export_unavailable";
@@ -63,6 +65,7 @@ public partial class Main : IMod
     private readonly List<string> DiagnosticErrors = new List<string>();
     private readonly List<string> DiagnosticWarnings = new List<string>();
     private readonly string ExportPath;
+    private readonly string SpatialSubstrateExportPath;
     private readonly string EventLogPath;
     private RewirerHandle TickHandle;
     private bool TickHandleRegistered;
@@ -109,6 +112,7 @@ public partial class Main : IMod
             return;
         }
 
+        SpatialSubstrateExportPath = ResolveSiblingExportPath(ExportPath, "spatial_substrate.json");
         EventLogPath = ResolveSiblingExportPath(ExportPath, "events.jsonl");
         Logger.Info?.Log($"map_projector heartbeat export path: {ExportPath}");
         RegisterHeartbeatTick();
