@@ -44,6 +44,10 @@ public partial class Main : IMod
     private const string SpatialSubstrateProbeFailedWarning = "spatial_substrate_probe_failed";
     private const string SpatialSubstrateExportFailedWarning = "spatial_substrate_export_failed";
     private const string SpatialSubstrateExternalFileUnavailableWarning = "spatial_substrate_external_file_unavailable";
+    private const string CoordinateModelConstantsNotFoundWarning = "coordinate_model_constants_not_found";
+    private const string CoordinateModelConversionApiNotFoundWarning = "coordinate_model_conversion_api_not_found";
+    private const string CoordinateModelProbeFailedWarning = "coordinate_model_probe_failed";
+    private const string CoordinateModelRelationshipUnverifiedWarning = "coordinate_model_relationship_unverified";
     private const string EventAppendFailedWarning = "event_append_failed";
     private const string EventDuplicateSuppressedWarning = "event_duplicate_suppressed";
     private const string EventExportUnavailableWarning = "event_export_unavailable";

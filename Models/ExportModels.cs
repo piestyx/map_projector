@@ -947,6 +947,165 @@ internal sealed class SpatialSubstrateFootprint
     }
 }
 
+internal static class CoordinateModelStatusValues
+{
+    public const string NotAttempted = "not_attempted";
+    public const string Unavailable = "unavailable";
+    public const string Partial = "partial";
+    public const string Available = "available";
+    public const string Failed = "failed";
+}
+
+internal sealed class CoordinateModelStatus
+{
+    public bool Attempted;
+    public bool Available;
+    public string Status;
+    public IReadOnlyList<CoordinateObservedSpace> ObservedSpaces;
+    public IReadOnlyList<CoordinateRelationship> Relationships;
+    public IReadOnlyList<CoordinateConversionApi> ConversionApis;
+    public IReadOnlyList<string> Limitations;
+
+    public static CoordinateModelStatus NotAttempted()
+    {
+        return new CoordinateModelStatus
+        {
+            Attempted = false,
+            Available = false,
+            Status = CoordinateModelStatusValues.NotAttempted,
+            ObservedSpaces = DefaultObservedSpaces(),
+            Relationships = DefaultRelationships(),
+            ConversionApis = DefaultConversionApis(),
+            Limitations = DefaultLimitations()
+        };
+    }
+
+    public static CoordinateModelStatus AttemptedStatus()
+    {
+        return new CoordinateModelStatus
+        {
+            Attempted = true,
+            Available = false,
+            Status = CoordinateModelStatusValues.Unavailable,
+            ObservedSpaces = DefaultObservedSpaces(),
+            Relationships = DefaultRelationships(),
+            ConversionApis = DefaultConversionApis(),
+            Limitations = DefaultLimitations()
+        };
+    }
+
+    private static IReadOnlyList<CoordinateObservedSpace> DefaultObservedSpaces()
+    {
+        return new List<CoordinateObservedSpace>
+        {
+            new CoordinateObservedSpace
+            {
+                Name = "global_tile",
+                Available = false,
+                Source = "placed_buildings.transform_position.coordinate_space",
+                SourceTypes = new List<string> { "GlobalTileCoordinate", "GlobalTileTransform" }
+            },
+            new CoordinateObservedSpace
+            {
+                Name = "global_chunk",
+                Available = false,
+                Source = "spatial_substrate.coordinate_space",
+                SourceTypes = new List<string> { "GlobalChunkCoordinate", "GlobalChunkBounds" }
+            }
+        };
+    }
+
+    private static IReadOnlyList<CoordinateRelationship> DefaultRelationships()
+    {
+        return new List<CoordinateRelationship>
+        {
+            CoordinateRelationship.Unavailable("global_chunk", "global_tile", "scale")
+        };
+    }
+
+    private static IReadOnlyList<CoordinateConversionApi> DefaultConversionApis()
+    {
+        return new List<CoordinateConversionApi>
+        {
+            CoordinateConversionApi.Unavailable(
+                "global_chunk",
+                "global_tile",
+                new List<string> { "conversion_api_not_exported" })
+        };
+    }
+
+    private static IReadOnlyList<string> DefaultLimitations()
+    {
+        return new List<string>
+        {
+            "no_coordinate_conversion_applied",
+            "valid_placement_not_inferred",
+            "empty_space_not_inferred"
+        };
+    }
+}
+
+internal sealed class CoordinateObservedSpace
+{
+    public string Name;
+    public bool Available;
+    public string Source;
+    public IReadOnlyList<string> SourceTypes;
+}
+
+internal sealed class CoordinateRelationship
+{
+    public string From;
+    public string To;
+    public bool Available;
+    public string Kind;
+    public int? XMultiplier;
+    public int? YMultiplier;
+    public int? ZMultiplier;
+    public string SourceSignal;
+    public string Confidence;
+
+    public static CoordinateRelationship Unavailable(string from, string to, string kind)
+    {
+        return new CoordinateRelationship
+        {
+            From = from,
+            To = to,
+            Available = false,
+            Kind = kind,
+            XMultiplier = null,
+            YMultiplier = null,
+            ZMultiplier = null,
+            SourceSignal = null,
+            Confidence = "unverified"
+        };
+    }
+}
+
+internal sealed class CoordinateConversionApi
+{
+    public string From;
+    public string To;
+    public bool Available;
+    public string SourceSignal;
+    public IReadOnlyList<string> Notes;
+
+    public static CoordinateConversionApi Unavailable(
+        string from,
+        string to,
+        IReadOnlyList<string> notes)
+    {
+        return new CoordinateConversionApi
+        {
+            From = from,
+            To = to,
+            Available = false,
+            SourceSignal = null,
+            Notes = notes ?? new List<string>()
+        };
+    }
+}
+
 internal sealed class PlacedBuildingsSurface
 {
     public bool Attempted;

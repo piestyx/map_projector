@@ -1,4 +1,4 @@
-# `state.json` Schema `1.2`
+# `state.json` Schema `1.3`
 
 `state.json` is the latest observation snapshot written by the mod bridge to:
 
@@ -203,6 +203,45 @@ Known limitations:
 - `state.json` now carries only a compact spatial substrate summary.
 - Full island items are written to `spatial_substrate.json`.
 - Buildings use `global_tile` while substrate currently uses `global_chunk`; no conversion is performed.
+
+## Coordinate Model
+
+Purpose:
+Expose which coordinate spaces are currently observed and which runtime constants or APIs describe relationships between them.
+
+Key fields:
+- `coordinate_model.attempted`
+- `coordinate_model.available`
+- `coordinate_model.status`
+- `coordinate_model.observed_spaces`
+- `coordinate_model.relationships`
+- `coordinate_model.conversion_apis`
+- `coordinate_model.limitations`
+
+When attempted:
+Every heartbeat.
+
+When skipped:
+- Never intentionally skipped, but the section can remain `unavailable` or `failed`.
+
+Meaning of `null`:
+- Relationship multipliers remain `null` when no verified runtime constant was exported.
+- `source_signal` remains `null` when no safe runtime relationship or API signal was confirmed.
+
+Meaning of empty arrays:
+- Empty relationship or conversion arrays mean no compact facts were exported for that category.
+
+Safety boundaries:
+- Read-only metadata reconnaissance only.
+- No chunk-to-tile conversion is applied.
+- No placement validity inference.
+- No empty-space inference.
+
+Known limitations:
+- Observed spaces are currently `global_tile` for placed buildings and `global_chunk` for substrate.
+- Runtime relationship export is limited to compact constants and method/interface reconnaissance.
+- Relationship multipliers are exported only when the runtime constant is resolved and named explicitly by `source_signal`.
+- Conversion APIs can be related or partial without providing a direct exported `global_chunk -> global_tile` conversion.
 
 ## Observation Trace
 

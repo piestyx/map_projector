@@ -125,6 +125,7 @@ public partial class Main
             PlacedBuildingsSurface placedBuildings = ProbePlacedBuildings(Runtime, learningSurface);
             SpatialSubstrateStatus spatialSubstrate = ProbeSpatialSubstrate(Runtime);
             LogSpatialSubstrateStatus(spatialSubstrate);
+            CoordinateModelStatus coordinateModel = ProbeCoordinateModel(placedBuildings, spatialSubstrate);
             ObservationTraceStatus observationTrace = ProbeObservationTrace(Runtime, reconnaissance, learningSurface);
 
             string exportDirectory = Path.GetDirectoryName(ExportPath);
@@ -151,6 +152,7 @@ public partial class Main
                 learningSurface: learningSurface,
                 placedBuildings: placedBuildings,
                 spatialSubstrate: spatialSubstrate,
+                coordinateModel: coordinateModel,
                 observationTrace: observationTrace,
                 errors: DiagnosticErrors,
                 warnings: BuildHeartbeatWarnings(
@@ -158,6 +160,7 @@ public partial class Main
                     reconnaissance,
                     learningSurface,
                     spatialSubstrate,
+                    coordinateModel,
                     observationTrace));
 
             WriteTextFileAtomically(ExportPath, json);

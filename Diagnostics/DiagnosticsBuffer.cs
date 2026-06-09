@@ -166,6 +166,7 @@ public partial class Main
         ReconnaissanceStatus reconnaissance,
         LearningSurfaceStatus learningSurface,
         SpatialSubstrateStatus spatialSubstrate,
+        CoordinateModelStatus coordinateModel,
         ObservationTraceStatus observationTrace)
     {
         List<string> warnings = new List<string>(DiagnosticWarnings);
@@ -366,6 +367,43 @@ public partial class Main
             if (spatialSubstrate.ExternalFile == null || !spatialSubstrate.ExternalFile.Available)
             {
                 AddDiagnostic(warnings, SpatialSubstrateExternalFileUnavailableWarning);
+            }
+        }
+
+        if (coordinateModel != null && coordinateModel.Attempted)
+        {
+            if (coordinateModel.Status == CoordinateModelStatusValues.Failed)
+            {
+                AddDiagnostic(warnings, CoordinateModelProbeFailedWarning);
+            }
+
+            bool anyRelationships = false;
+            if (coordinateModel.Relationships != null)
+            {
+                for (int i = 0; i < coordinateModel.Relationships.Count; i++)
+                {
+                    anyRelationships |= coordinateModel.Relationships[i]?.Available == true;
+                }
+            }
+
+            if (!anyRelationships)
+            {
+                AddDiagnostic(warnings, CoordinateModelConstantsNotFoundWarning);
+                AddDiagnostic(warnings, CoordinateModelRelationshipUnverifiedWarning);
+            }
+
+            bool anyConversionApis = false;
+            if (coordinateModel.ConversionApis != null)
+            {
+                for (int i = 0; i < coordinateModel.ConversionApis.Count; i++)
+                {
+                    anyConversionApis |= coordinateModel.ConversionApis[i]?.Available == true;
+                }
+            }
+
+            if (!anyConversionApis)
+            {
+                AddDiagnostic(warnings, CoordinateModelConversionApiNotFoundWarning);
             }
         }
 

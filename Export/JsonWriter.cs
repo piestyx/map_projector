@@ -23,6 +23,7 @@ internal static class HeartbeatJson
         LearningSurfaceStatus learningSurface,
         PlacedBuildingsSurface placedBuildings,
         SpatialSubstrateStatus spatialSubstrate,
+        CoordinateModelStatus coordinateModel,
         ObservationTraceStatus observationTrace,
         IReadOnlyList<string> errors,
         IReadOnlyList<string> warnings)
@@ -47,6 +48,11 @@ internal static class HeartbeatJson
             spatialSubstrate = SpatialSubstrateStatus.NotAttempted();
         }
 
+        if (coordinateModel == null)
+        {
+            coordinateModel = CoordinateModelStatus.NotAttempted();
+        }
+
         if (observationTrace == null)
         {
             observationTrace = ObservationTraceStatus.NotAvailable(
@@ -62,7 +68,7 @@ internal static class HeartbeatJson
 
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"1.2\",");
+        json.AppendLine("  \"schema_version\": \"1.3\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -103,6 +109,8 @@ internal static class HeartbeatJson
         AppendPlacedBuildings(json, placedBuildings);
         json.AppendLine(",");
         AppendSpatialSubstrate(json, spatialSubstrate);
+        json.AppendLine(",");
+        AppendCoordinateModel(json, coordinateModel);
         json.AppendLine(",");
         AppendObservationTrace(json, observationTrace);
         json.AppendLine(",");
@@ -421,6 +429,201 @@ internal static class HeartbeatJson
             trailingComma: false);
         json.Append(indent);
         json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendCoordinateModel(StringBuilder json, CoordinateModelStatus coordinateModel)
+    {
+        if (coordinateModel == null)
+        {
+            coordinateModel = CoordinateModelStatus.NotAttempted();
+        }
+
+        json.AppendLine("  \"coordinate_model\": {");
+        AppendJsonBoolProperty(json, "    ", "attempted", coordinateModel.Attempted, trailingComma: true);
+        AppendJsonBoolProperty(json, "    ", "available", coordinateModel.Available, trailingComma: true);
+        AppendJsonStringProperty(json, "    ", "status", coordinateModel.Status, trailingComma: true);
+        AppendCoordinateObservedSpacesProperty(
+            json,
+            "    ",
+            "observed_spaces",
+            coordinateModel.ObservedSpaces,
+            trailingComma: true);
+        AppendCoordinateRelationshipsProperty(
+            json,
+            "    ",
+            "relationships",
+            coordinateModel.Relationships,
+            trailingComma: true);
+        AppendCoordinateConversionApisProperty(
+            json,
+            "    ",
+            "conversion_apis",
+            coordinateModel.ConversionApis,
+            trailingComma: true);
+        AppendStringArrayProperty(json, "    ", "limitations", coordinateModel.Limitations, trailingComma: false);
+        json.Append("  }");
+    }
+
+    private static void AppendCoordinateObservedSpacesProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        IReadOnlyList<CoordinateObservedSpace> spaces,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (spaces == null || spaces.Count == 0)
+        {
+            json.Append("[]");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("[");
+        for (int i = 0; i < spaces.Count; i++)
+        {
+            CoordinateObservedSpace space = spaces[i];
+            json.Append(indent);
+            json.AppendLine("  {");
+            AppendNullableStringProperty(json, indent + "    ", "name", space?.Name, trailingComma: true);
+            AppendJsonBoolProperty(json, indent + "    ", "available", space?.Available == true, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "source", space?.Source, trailingComma: true);
+            AppendStringArrayProperty(json, indent + "    ", "source_types", space?.SourceTypes, trailingComma: false);
+            json.Append(indent);
+            json.Append("  }");
+            if (i < spaces.Count - 1)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+        }
+
+        json.Append(indent);
+        json.Append("]");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendCoordinateRelationshipsProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        IReadOnlyList<CoordinateRelationship> relationships,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (relationships == null || relationships.Count == 0)
+        {
+            json.Append("[]");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("[");
+        for (int i = 0; i < relationships.Count; i++)
+        {
+            CoordinateRelationship relationship = relationships[i];
+            json.Append(indent);
+            json.AppendLine("  {");
+            AppendNullableStringProperty(json, indent + "    ", "from", relationship?.From, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "to", relationship?.To, trailingComma: true);
+            AppendJsonBoolProperty(json, indent + "    ", "available", relationship?.Available == true, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "kind", relationship?.Kind, trailingComma: true);
+            AppendNullableIntProperty(json, indent + "    ", "x_multiplier", relationship?.XMultiplier, trailingComma: true);
+            AppendNullableIntProperty(json, indent + "    ", "y_multiplier", relationship?.YMultiplier, trailingComma: true);
+            AppendNullableIntProperty(json, indent + "    ", "z_multiplier", relationship?.ZMultiplier, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "source_signal", relationship?.SourceSignal, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "confidence", relationship?.Confidence, trailingComma: false);
+            json.Append(indent);
+            json.Append("  }");
+            if (i < relationships.Count - 1)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+        }
+
+        json.Append(indent);
+        json.Append("]");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendCoordinateConversionApisProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        IReadOnlyList<CoordinateConversionApi> conversionApis,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (conversionApis == null || conversionApis.Count == 0)
+        {
+            json.Append("[]");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("[");
+        for (int i = 0; i < conversionApis.Count; i++)
+        {
+            CoordinateConversionApi conversionApi = conversionApis[i];
+            json.Append(indent);
+            json.AppendLine("  {");
+            AppendNullableStringProperty(json, indent + "    ", "from", conversionApi?.From, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "to", conversionApi?.To, trailingComma: true);
+            AppendJsonBoolProperty(json, indent + "    ", "available", conversionApi?.Available == true, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "source_signal", conversionApi?.SourceSignal, trailingComma: true);
+            AppendStringArrayProperty(json, indent + "    ", "notes", conversionApi?.Notes, trailingComma: false);
+            json.Append(indent);
+            json.Append("  }");
+            if (i < conversionApis.Count - 1)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+        }
+
+        json.Append(indent);
+        json.Append("]");
         if (trailingComma)
         {
             json.Append(",");
