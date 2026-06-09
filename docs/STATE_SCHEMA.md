@@ -1,4 +1,4 @@
-# `state.json` Schema `1.3`
+# `state.json` Schema `1.4`
 
 `state.json` is the latest observation snapshot written by the mod bridge to:
 
@@ -216,6 +216,8 @@ Key fields:
 - `coordinate_model.observed_spaces`
 - `coordinate_model.relationships`
 - `coordinate_model.conversion_apis`
+- `coordinate_model.conversion_examples`
+- `coordinate_model.notes`
 - `coordinate_model.limitations`
 
 When attempted:
@@ -227,21 +229,25 @@ When skipped:
 Meaning of `null`:
 - Relationship multipliers remain `null` when no verified runtime constant was exported.
 - `source_signal` remains `null` when no safe runtime relationship or API signal was confirmed.
+- Conversion example `source`, `target`, or `target_bounds` can remain `null` on unavailable examples.
 
 Meaning of empty arrays:
-- Empty relationship or conversion arrays mean no compact facts were exported for that category.
+- Empty relationship, conversion, or example arrays mean no compact facts were exported for that category.
 
 Safety boundaries:
 - Read-only metadata reconnaissance only.
 - No chunk-to-tile conversion is applied.
+- No global chunk expansion is applied.
 - No placement validity inference.
 - No empty-space inference.
 
 Known limitations:
 - Observed spaces are currently `global_tile` for placed buildings and `global_chunk` for substrate.
-- Runtime relationship export is limited to compact constants and method/interface reconnaissance.
+- Runtime relationship export is limited to compact constants.
 - Relationship multipliers are exported only when the runtime constant is resolved and named explicitly by `source_signal`.
-- Conversion APIs can be related or partial without providing a direct exported `global_chunk -> global_tile` conversion.
+- Conversion examples are bounded samples, not a full converted tile map.
+- Conversion APIs and conversion examples do not imply tile placement validity.
+- `notes` capture design/runtime context and do not drive export logic.
 
 ## Observation Trace
 

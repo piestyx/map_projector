@@ -68,7 +68,7 @@ internal static class HeartbeatJson
 
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"1.3\",");
+        json.AppendLine("  \"schema_version\": \"1.4\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -466,6 +466,13 @@ internal static class HeartbeatJson
             "conversion_apis",
             coordinateModel.ConversionApis,
             trailingComma: true);
+        AppendCoordinateConversionExamplesProperty(
+            json,
+            "    ",
+            "conversion_examples",
+            coordinateModel.ConversionExamples,
+            trailingComma: true);
+        AppendStringArrayProperty(json, "    ", "notes", coordinateModel.Notes, trailingComma: true);
         AppendStringArrayProperty(json, "    ", "limitations", coordinateModel.Limitations, trailingComma: false);
         json.Append("  }");
     }
@@ -624,6 +631,170 @@ internal static class HeartbeatJson
 
         json.Append(indent);
         json.Append("]");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendCoordinateConversionExamplesProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        IReadOnlyList<CoordinateConversionExample> examples,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (examples == null || examples.Count == 0)
+        {
+            json.Append("[]");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("[");
+        for (int i = 0; i < examples.Count; i++)
+        {
+            CoordinateConversionExample example = examples[i];
+            json.Append(indent);
+            json.AppendLine("  {");
+            AppendNullableStringProperty(json, indent + "    ", "kind", example?.Kind, trailingComma: true);
+            AppendJsonBoolProperty(json, indent + "    ", "available", example?.Available == true, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "source_space", example?.SourceSpace, trailingComma: true);
+            AppendCoordinateExampleCoordinateProperty(
+                json,
+                indent + "    ",
+                "source",
+                example?.Source,
+                trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "target_space", example?.TargetSpace, trailingComma: true);
+            AppendCoordinateExampleCoordinateProperty(
+                json,
+                indent + "    ",
+                "target",
+                example?.Target,
+                trailingComma: true);
+            AppendCoordinateExampleBoundsProperty(
+                json,
+                indent + "    ",
+                "target_bounds",
+                example?.TargetBounds,
+                trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "source_signal", example?.SourceSignal, trailingComma: true);
+            AppendNullableStringProperty(json, indent + "    ", "confidence", example?.Confidence, trailingComma: true);
+            AppendStringArrayProperty(json, indent + "    ", "notes", example?.Notes, trailingComma: false);
+            json.Append(indent);
+            json.Append("  }");
+            if (i < examples.Count - 1)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+        }
+
+        json.Append(indent);
+        json.Append("]");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendCoordinateExampleCoordinateProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        CoordinateExampleCoordinate coordinate,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (coordinate == null)
+        {
+            json.Append("null");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("{");
+        bool hasChunkFields = coordinate.ChunkX.HasValue || coordinate.ChunkY.HasValue ||
+                              coordinate.LocalX.HasValue || coordinate.LocalY.HasValue;
+        if (hasChunkFields)
+        {
+            AppendNullableIntProperty(json, indent + "  ", "chunk_x", coordinate.ChunkX, trailingComma: true);
+            AppendNullableIntProperty(json, indent + "  ", "chunk_y", coordinate.ChunkY, trailingComma: true);
+            AppendNullableIntProperty(json, indent + "  ", "local_x", coordinate.LocalX, trailingComma: true);
+            AppendNullableIntProperty(json, indent + "  ", "local_y", coordinate.LocalY, trailingComma: true);
+            AppendNullableIntProperty(json, indent + "  ", "z", coordinate.Z, trailingComma: false);
+        }
+        else
+        {
+            AppendNullableIntProperty(json, indent + "  ", "x", coordinate.X, trailingComma: true);
+            AppendNullableIntProperty(json, indent + "  ", "y", coordinate.Y, trailingComma: true);
+            AppendNullableIntProperty(json, indent + "  ", "z", coordinate.Z, trailingComma: false);
+        }
+
+        json.Append(indent);
+        json.Append("}");
+        if (trailingComma)
+        {
+            json.Append(",");
+        }
+
+        json.AppendLine();
+    }
+
+    private static void AppendCoordinateExampleBoundsProperty(
+        StringBuilder json,
+        string indent,
+        string name,
+        CoordinateExampleBounds bounds,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (bounds == null)
+        {
+            json.Append("null");
+            if (trailingComma)
+            {
+                json.Append(",");
+            }
+
+            json.AppendLine();
+            return;
+        }
+
+        json.AppendLine("{");
+        AppendJsonBoolProperty(json, indent + "  ", "available", bounds.Available, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "min_x", bounds.MinX, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "min_y", bounds.MinY, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "min_z", bounds.MinZ, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "max_x", bounds.MaxX, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "max_y", bounds.MaxY, trailingComma: true);
+        AppendNullableIntProperty(json, indent + "  ", "max_z", bounds.MaxZ, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "bounds_semantics", bounds.BoundsSemantics, trailingComma: false);
+        json.Append(indent);
+        json.Append("}");
         if (trailingComma)
         {
             json.Append(",");

@@ -405,6 +405,68 @@ public partial class Main
             {
                 AddDiagnostic(warnings, CoordinateModelConversionApiNotFoundWarning);
             }
+
+            bool anyConversionExamples = false;
+            bool anyBoundsSemanticsUnknown = false;
+            bool conversionExampleFailed = false;
+            if (coordinateModel.ConversionExamples != null)
+            {
+                for (int i = 0; i < coordinateModel.ConversionExamples.Count; i++)
+                {
+                    CoordinateConversionExample example = coordinateModel.ConversionExamples[i];
+                    anyConversionExamples |= example?.Available == true;
+                    if (example?.TargetBounds != null &&
+                        example.TargetBounds.Available &&
+                        string.Equals(example.TargetBounds.BoundsSemantics, "unknown", StringComparison.Ordinal))
+                    {
+                        anyBoundsSemanticsUnknown = true;
+                    }
+
+                    IReadOnlyList<string> notes = example?.Notes;
+                    if (notes == null)
+                    {
+                        continue;
+                    }
+
+                    for (int j = 0; j < notes.Count; j++)
+                    {
+                        conversionExampleFailed |= string.Equals(
+                            notes[j],
+                            "runtime_conversion_example_failed",
+                            StringComparison.Ordinal);
+                    }
+                }
+            }
+
+            if (!anyConversionExamples)
+            {
+                AddDiagnostic(warnings, CoordinateModelConversionExampleUnavailableWarning);
+            }
+
+            if (anyBoundsSemanticsUnknown)
+            {
+                AddDiagnostic(warnings, CoordinateModelBoundsSemanticsUnknownWarning);
+            }
+
+            if (conversionExampleFailed)
+            {
+                AddDiagnostic(warnings, CoordinateModelConversionExampleFailedWarning);
+            }
+
+            IReadOnlyList<string> coordinateModelNotes = coordinateModel.Notes;
+            if (coordinateModelNotes != null)
+            {
+                for (int i = 0; i < coordinateModelNotes.Count; i++)
+                {
+                    if (string.Equals(
+                            coordinateModelNotes[i],
+                            "devlog_chunk_size_wording_may_not_match_runtime_constant",
+                            StringComparison.Ordinal))
+                    {
+                        AddDiagnostic(warnings, CoordinateModelDevlogRuntimeScaleMismatchNotedWarning);
+                    }
+                }
+            }
         }
 
         return warnings;

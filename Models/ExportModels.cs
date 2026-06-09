@@ -964,6 +964,8 @@ internal sealed class CoordinateModelStatus
     public IReadOnlyList<CoordinateObservedSpace> ObservedSpaces;
     public IReadOnlyList<CoordinateRelationship> Relationships;
     public IReadOnlyList<CoordinateConversionApi> ConversionApis;
+    public IReadOnlyList<CoordinateConversionExample> ConversionExamples;
+    public IReadOnlyList<string> Notes;
     public IReadOnlyList<string> Limitations;
 
     public static CoordinateModelStatus NotAttempted()
@@ -976,6 +978,8 @@ internal sealed class CoordinateModelStatus
             ObservedSpaces = DefaultObservedSpaces(),
             Relationships = DefaultRelationships(),
             ConversionApis = DefaultConversionApis(),
+            ConversionExamples = DefaultConversionExamples(),
+            Notes = DefaultNotes(),
             Limitations = DefaultLimitations()
         };
     }
@@ -990,6 +994,8 @@ internal sealed class CoordinateModelStatus
             ObservedSpaces = DefaultObservedSpaces(),
             Relationships = DefaultRelationships(),
             ConversionApis = DefaultConversionApis(),
+            ConversionExamples = DefaultConversionExamples(),
+            Notes = DefaultNotes(),
             Limitations = DefaultLimitations()
         };
     }
@@ -1028,9 +1034,29 @@ internal sealed class CoordinateModelStatus
         return new List<CoordinateConversionApi>
         {
             CoordinateConversionApi.Unavailable(
-                "global_chunk",
+                "island_tile + global_chunk",
                 "global_tile",
                 new List<string> { "conversion_api_not_exported" })
+        };
+    }
+
+    private static IReadOnlyList<CoordinateConversionExample> DefaultConversionExamples()
+    {
+        return new List<CoordinateConversionExample>
+        {
+            CoordinateConversionExample.Unavailable(
+                "conversion_example_unavailable",
+                new List<string> { "runtime_conversion_example_not_available" })
+        };
+    }
+
+    private static IReadOnlyList<string> DefaultNotes()
+    {
+        return new List<string>
+        {
+            "islands_are_composed_of_chunks",
+            "chunks_are_space_view_units",
+            "island_chunk_presence_does_not_imply_tile_placement_validity"
         };
     }
 
@@ -1039,6 +1065,7 @@ internal sealed class CoordinateModelStatus
         return new List<string>
         {
             "no_coordinate_conversion_applied",
+            "global_chunk_expansion_not_applied",
             "valid_placement_not_inferred",
             "empty_space_not_inferred"
         };
@@ -1101,6 +1128,84 @@ internal sealed class CoordinateConversionApi
             To = to,
             Available = false,
             SourceSignal = null,
+            Notes = notes ?? new List<string>()
+        };
+    }
+}
+
+internal sealed class CoordinateExampleCoordinate
+{
+    public int? X;
+    public int? Y;
+    public int? Z;
+    public int? ChunkX;
+    public int? ChunkY;
+    public int? LocalX;
+    public int? LocalY;
+
+    public static CoordinateExampleCoordinate Point(int x, int y, int z)
+    {
+        return new CoordinateExampleCoordinate
+        {
+            X = x,
+            Y = y,
+            Z = z
+        };
+    }
+
+    public static CoordinateExampleCoordinate LocalTile(int chunkX, int chunkY, int localX, int localY, int z)
+    {
+        return new CoordinateExampleCoordinate
+        {
+            ChunkX = chunkX,
+            ChunkY = chunkY,
+            LocalX = localX,
+            LocalY = localY,
+            Z = z
+        };
+    }
+}
+
+internal sealed class CoordinateExampleBounds
+{
+    public bool Available;
+    public int? MinX;
+    public int? MinY;
+    public int? MinZ;
+    public int? MaxX;
+    public int? MaxY;
+    public int? MaxZ;
+    public string BoundsSemantics;
+}
+
+internal sealed class CoordinateConversionExample
+{
+    public string Kind;
+    public bool Available;
+    public string SourceSpace;
+    public CoordinateExampleCoordinate Source;
+    public string TargetSpace;
+    public CoordinateExampleCoordinate Target;
+    public CoordinateExampleBounds TargetBounds;
+    public string SourceSignal;
+    public string Confidence;
+    public IReadOnlyList<string> Notes;
+
+    public static CoordinateConversionExample Unavailable(
+        string kind,
+        IReadOnlyList<string> notes)
+    {
+        return new CoordinateConversionExample
+        {
+            Kind = kind,
+            Available = false,
+            SourceSpace = null,
+            Source = null,
+            TargetSpace = null,
+            Target = null,
+            TargetBounds = null,
+            SourceSignal = null,
+            Confidence = "unavailable",
             Notes = notes ?? new List<string>()
         };
     }

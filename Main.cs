@@ -48,6 +48,14 @@ public partial class Main : IMod
     private const string CoordinateModelConversionApiNotFoundWarning = "coordinate_model_conversion_api_not_found";
     private const string CoordinateModelProbeFailedWarning = "coordinate_model_probe_failed";
     private const string CoordinateModelRelationshipUnverifiedWarning = "coordinate_model_relationship_unverified";
+    private const string CoordinateModelConversionExampleUnavailableWarning =
+        "coordinate_model_conversion_example_unavailable";
+    private const string CoordinateModelBoundsSemanticsUnknownWarning =
+        "coordinate_model_bounds_semantics_unknown";
+    private const string CoordinateModelConversionExampleFailedWarning =
+        "coordinate_model_conversion_example_failed";
+    private const string CoordinateModelDevlogRuntimeScaleMismatchNotedWarning =
+        "coordinate_model_devlog_runtime_scale_mismatch_noted";
     private const string EventAppendFailedWarning = "event_append_failed";
     private const string EventDuplicateSuppressedWarning = "event_duplicate_suppressed";
     private const string EventExportUnavailableWarning = "event_export_unavailable";
