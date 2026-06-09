@@ -1,4 +1,4 @@
-# `state.json` Schema `1.4`
+# `state.json` Schema `1.5`
 
 `state.json` is the latest observation snapshot written by the mod bridge to:
 
@@ -94,6 +94,11 @@ Key fields:
 - `learning_surface.tutorial.progress`
 - `learning_surface.tutorial.input_hints`
 - `learning_surface.highlight_targets`
+- `learning_surface.highlight_targets.items[].placement_geometry_status`
+- `learning_surface.highlight_targets.items[].coordinate_space`
+- `learning_surface.highlight_targets.items[].bounds`
+- `learning_surface.highlight_targets.items[].cells`
+- `learning_surface.highlight_targets.items[].placement_geometry_source_signal`
 - `learning_surface.available_tools`
 
 When attempted:
@@ -104,7 +109,7 @@ When skipped:
 
 Meaning of `null`:
 - Tutorial text/progress/tool fields remain `null` when they were not safely resolved from the current provider path.
-- Highlight geometry fields remain `null` when geometry is unavailable or intentionally bounded away.
+- Highlight geometry `coordinate_space`, `cell_count`, bounds members, and source signals remain `null` when the current runtime path does not expose them exactly.
 
 Meaning of empty arrays:
 - Empty `input_hints`, `highlight_targets.items`, or `available_tools.items` means the section was probed but no bounded items were resolved.
@@ -116,12 +121,63 @@ Safety boundaries:
 - `instruction_text_plain` is normalized plain text derived from the rich instruction path.
 - `progress` is a normalized summary only when current and required counts were found.
 - Hotbar key data may be inferred from toolbar path and is not runtime-confirmed keybinding state.
-- Highlight geometry may remain unavailable without escalating to deeper hooks.
+- Highlight geometry is exported only from exact runtime tutorial objects.
+- Bounds can be computed from exported cells when no exact runtime bounds member is exposed.
+- No valid-placement inference, empty-space inference, or chunk expansion is performed.
+- No screen scraping, OCR, detours, or action execution are used.
 
 Known limitations:
-- Highlight placement coordinates are best-effort and may be unavailable.
+- `TutorialManager.HighlightedPlacers` identifies highlighted tools but does not expose geometry on its own.
+- Highlight placement coordinates are best-effort and remain unavailable when the active tutorial step does not expose bounded entry geometry.
 - Input hints are extracted from rich text tokens and may not cover all runtime hint forms.
 - Tool matching is bounded and tutorial-context dependent.
+
+### Highlight Target Geometry
+
+Purpose:
+Expose tutorial-highlighted placement geometry only when the runtime already provides bounded coordinates.
+
+Key fields:
+- `learning_surface.highlight_targets.items[].placement_geometry_available`
+- `learning_surface.highlight_targets.items[].placement_geometry_status`
+- `learning_surface.highlight_targets.items[].coordinate_space`
+- `learning_surface.highlight_targets.items[].cell_count`
+- `learning_surface.highlight_targets.items[].bounds.available`
+- `learning_surface.highlight_targets.items[].bounds.coordinate_space`
+- `learning_surface.highlight_targets.items[].bounds.bounds_source`
+- `learning_surface.highlight_targets.items[].bounds.source_signal`
+- `learning_surface.highlight_targets.items[].cells[]`
+- `learning_surface.highlight_targets.items[].placement_geometry_source_signal`
+- `learning_surface.highlight_targets.items[].warnings`
+
+Status values:
+- `unavailable`: no matching runtime geometry provider was found for the highlighted target.
+- `count_only`: a bounded geometry count was found, but no cells or bounds were exported.
+- `bounds_only`: bounds were exported without per-cell coordinates.
+- `cells_available`: cells were exported but no bounds were exported or computed.
+- `available`: cells and bounds were exported.
+- `failed`: the probe hit an exception and degraded to warnings.
+
+Warning tokens:
+- `highlight_geometry_provider_not_found`
+- `highlight_geometry_cells_not_found`
+- `highlight_geometry_bounds_not_found`
+- `highlight_geometry_cells_truncated`
+- `highlight_geometry_coordinate_space_unknown`
+- `highlight_geometry_probe_failed`
+- `highlight_geometry_single_target_inferred`
+
+Meaning of `null`:
+- Top-level `coordinate_space` is `null` when the exported geometry does not share one exact known space.
+- `bounds.bounds_source` is `null` when bounds are unavailable or came from mixed sources.
+- `bounds.source_signal` and `placement_geometry_source_signal` are `null` when no single exact runtime member path can be named.
+
+Meaning of empty arrays:
+- `cells=[]` means no per-cell coordinates were exported, even if bounds or counts were available.
+
+Known limitations:
+- The current safe geometry path is step-executor entry data such as `TSE_PendingBuildingsDrawer.Entries` and `*.Indicator.Entries`.
+- Exported bounds currently fall back to `computed_from_exported_cells` when cells are available but no exact runtime bounds object was found.
 
 ## Placed Buildings
 

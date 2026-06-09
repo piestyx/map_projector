@@ -25,10 +25,12 @@ public partial class Main : IMod
     private const string HotbarKeyInferredWarning = "hotbar_key_inferred_from_toolbar_path_not_runtime_binding";
     private const string ToolDefinitionIdGenericWarning = "tool_definition_id_generic";
     private const string HighlightToolMatchUnavailableWarning = "highlight_tool_match_unavailable";
-    private const string HighlightProviderGeometryNotFoundWarning = "highlight_provider_geometry_not_found";
+    private const string HighlightGeometryProviderNotFoundWarning = "highlight_geometry_provider_not_found";
+    private const string HighlightGeometryCellsNotFoundWarning = "highlight_geometry_cells_not_found";
+    private const string HighlightGeometryBoundsNotFoundWarning = "highlight_geometry_bounds_not_found";
     private const string HighlightGeometryProbeFailedWarning = "highlight_geometry_probe_failed";
-    private const string HighlightCellsTruncatedWarning = "highlight_cells_truncated";
-    private const string HighlightCoordinateSpaceUnknownWarning = "highlight_coordinate_space_unknown";
+    private const string HighlightGeometryCellsTruncatedWarning = "highlight_geometry_cells_truncated";
+    private const string HighlightGeometryCoordinateSpaceUnknownWarning = "highlight_geometry_coordinate_space_unknown";
     private const string HighlightGeometrySingleTargetInferredWarning = "highlight_geometry_single_target_inferred";
     private const string PreviousObservationUnavailableWarning = "previous_observation_unavailable";
     private const string TraceResetOnNonGameplayWarning = "trace_reset_on_non_gameplay";
@@ -64,7 +66,7 @@ public partial class Main : IMod
     private const int MaxHighlightTargetItems = 16;
     private const int MaxHighlightTargetCountProbe = 1000;
     private const int MaxHighlightGeometryProbeItems = 128;
-    private const int MaxHighlightGeometryCells = 32;
+    private const int MaxHighlightGeometryCells = 64;
     private const int MaxRecentObservationEvents = 10;
     private const int MaxToolbarElements = 200;
     private const int MaxAvailableToolItems = 32;

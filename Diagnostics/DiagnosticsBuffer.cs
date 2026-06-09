@@ -300,7 +300,7 @@ public partial class Main
 
                         if (target.PlacementGeometryStatus == PlacementGeometryStatusValues.Unavailable)
                         {
-                            AddDiagnostic(warnings, HighlightProviderGeometryNotFoundWarning);
+                            AddDiagnostic(warnings, HighlightGeometryProviderNotFoundWarning);
                         }
                         else if (target.PlacementGeometryStatus == PlacementGeometryStatusValues.Failed)
                         {

@@ -68,7 +68,7 @@ internal static class HeartbeatJson
 
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"1.4\",");
+        json.AppendLine("  \"schema_version\": \"1.5\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -1223,6 +1223,7 @@ internal static class HeartbeatJson
             AppendNullableStringProperty(json, "          ", "matching_tool_key", item.MatchingToolKey, trailingComma: true);
             AppendJsonBoolProperty(json, "          ", "placement_geometry_available", item.PlacementGeometryAvailable, trailingComma: true);
             AppendJsonStringProperty(json, "          ", "placement_geometry_status", item.PlacementGeometryStatus, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "coordinate_space", item.CoordinateSpace, trailingComma: true);
             AppendNullableIntProperty(json, "          ", "cell_count", item.CellCount, trailingComma: true);
             AppendHighlightTargetBoundsProperty(json, "          ", "bounds", item.Bounds, trailingComma: true);
             AppendHighlightTargetCellsProperty(json, "          ", "cells", item.Cells, trailingComma: true);
@@ -1353,6 +1354,8 @@ internal static class HeartbeatJson
         json.AppendLine(": {");
         AppendJsonBoolProperty(json, indent + "  ", "available", bounds.Available, trailingComma: true);
         AppendNullableStringProperty(json, indent + "  ", "coordinate_space", bounds.CoordinateSpace, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "bounds_source", bounds.BoundsSource, trailingComma: true);
+        AppendNullableStringProperty(json, indent + "  ", "source_signal", bounds.SourceSignal, trailingComma: true);
         AppendNullableIntProperty(json, indent + "  ", "min_x", bounds.MinX, trailingComma: true);
         AppendNullableIntProperty(json, indent + "  ", "min_y", bounds.MinY, trailingComma: true);
         AppendNullableIntProperty(json, indent + "  ", "min_z", bounds.MinZ, trailingComma: true);

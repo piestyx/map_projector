@@ -353,6 +353,7 @@ internal sealed class LearningHighlightTargetItem
     public string MatchingToolKey;
     public bool PlacementGeometryAvailable;
     public string PlacementGeometryStatus;
+    public string CoordinateSpace;
     public int? CellCount;
     public HighlightTargetBounds Bounds;
     public IReadOnlyList<HighlightTargetCell> Cells;
@@ -376,6 +377,8 @@ internal sealed class HighlightTargetBounds
 {
     public bool Available;
     public string CoordinateSpace;
+    public string BoundsSource;
+    public string SourceSignal;
     public int? MinX;
     public int? MinY;
     public int? MinZ;
@@ -389,6 +392,8 @@ internal sealed class HighlightTargetBounds
         {
             Available = false,
             CoordinateSpace = null,
+            BoundsSource = null,
+            SourceSignal = null,
             MinX = null,
             MinY = null,
             MinZ = null,
@@ -397,6 +402,11 @@ internal sealed class HighlightTargetBounds
             MaxZ = null
         };
     }
+}
+
+internal static class HighlightBoundsSourceValues
+{
+    public const string ComputedFromExportedCells = "computed_from_exported_cells";
 }
 
 internal sealed class HighlightTargetCell
