@@ -1,4 +1,4 @@
-![Shapez 2 Map Projector Banner](assets/readme-banner.jpg)
+![Shapez 2 Map Projector Banner](assets/readme-banner.png)
 
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4)](https://learn.microsoft.com/en-us/dotnet/) [![language](https://img.shields.io/badge/language-C%23-239120)](https://learn.microsoft.com/en-us/dotnet/csharp/tour-of-csharp/overview) [![OS](https://img.shields.io/badge/OS-Linux-0078D4)](https://kernel.org) [![CPU](https://img.shields.io/badge/CPU-x86__64-FF8C00)](#dependencies) [![GitHub last commit](https://img.shields.io/github/last-commit/piestyx/map_projector)](https://github.com/piestyx/map_projector/commits/main/) [![Free for Non-Commercial Use](https://img.shields.io/badge/free_for_non_commercial_use-brightgreen)](#license)
 
