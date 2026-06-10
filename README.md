@@ -4,7 +4,7 @@
 
 # Map Projector
 
-**Game Website**: [Shapez 2](https://shapez2.com/)
+**Game Website**: [Shapez 2](https://shapez2.com/)  
 **Official Twitter/X**: [tobspr Games](https://x.com/tobspr)
 
 `map_projector` is a private local Shapez 2 observation bridge used by Orielle. It is built on ShapezShifter, loaded as a local mod, and exports bounded JSON snapshots plus append-only event records for external inspection. It is read-only by design.
