@@ -83,6 +83,7 @@ public partial class Main : IMod
     private readonly string SpatialSubstrateExportPath;
     private readonly string EventLogPath;
     private readonly string PlacementDiagnosticsPath;
+    private readonly string SemanticPlacementValidationPath;
     private RewirerHandle TickHandle;
     private bool TickHandleRegistered;
     private bool Disposed;
@@ -133,6 +134,9 @@ public partial class Main : IMod
         SpatialSubstrateExportPath = ResolveSiblingExportPath(ExportPath, "spatial_substrate.json");
         EventLogPath = ResolveSiblingExportPath(ExportPath, "events.jsonl");
         PlacementDiagnosticsPath = ResolveSiblingExportPath(ExportPath, "placement_call_path.jsonl");
+        SemanticPlacementValidationPath = ResolveSiblingExportPath(
+            ExportPath,
+            "semantic_placement_validation.jsonl");
         Logger.Info?.Log($"map_projector heartbeat export path: {ExportPath}");
         RegisterHeartbeatTick();
         WriteHeartbeat();

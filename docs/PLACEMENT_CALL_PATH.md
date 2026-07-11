@@ -2,8 +2,10 @@
 
 ## Status
 
-Placement feasibility remains unresolved. `map_projector` can inspect the placement context and
-the candidate engine call path, but it does not invoke placement, validation or action methods.
+Placement execution feasibility remains unresolved. `map_projector` can inspect the placement
+context and candidate engine call path. WP15 adds a separate non-mutating semantic validation
+experiment described in `SEMANTIC_PLACEMENT_VALIDATION.md`; neither probe creates or schedules a
+player action.
 
 The developer-only F12 investigation is read-only. It may be triggered once per mod load while
 the current tutorial step is `tutorial.TSExtractorBelts_2_PlaceExtractors`. Diagnostics are
@@ -50,6 +52,18 @@ ExtractorPlacementInitiator registry entry
 The exact closed Mini-Miner placer type is therefore captured at runtime rather than inferred from
 the identifier.
 
+The preserved runtime diagnostic resolves a `ModularEntityPlacer<OverlappingPlacementData>` whose
+input and first processor are line-oriented. Static inspection confirms that
+`CreateDefaultPlacer` selects single, line or area placement from the definition group's
+`DefaultPreferredPlacementMode`; the extractor call's numeric third argument is
+`BuiltinPlacementOfInterest`, not a placement range. WP15 therefore uses the registered
+`LinePlacementInput` and `LineEntityProcessor`, constrained to a single coordinate.
+
+Runtime evidence also resolves the processor-produced building as
+`ExtractorDefaultInternalVariant`. This is a concrete member of the extractor definition group;
+the earlier expectation that the candidate ID itself would be `ExtractorDefaultVariant` was
+incorrect. WP15 validates group membership and records both identities.
+
 ## Known Validation Path
 
 `EntityPlacementRunner.PreparePlacementData` obtains the placer's `PlacementDataType` and reuses or
@@ -83,6 +97,10 @@ scheduled action execution and later observed map state remain distinct evidence
 The F12 handler runs from `map_projector`'s existing tick callback, so its reflection occurs on the
 same game-thread lifecycle used by the heartbeat. It never calls the action path above.
 
+One shared pre-operation runtime and learning-surface snapshot is constructed before the call-path
+and semantic diagnostics run. Both records therefore report the same tutorial step for one F12
+operation.
+
 ## Mutation Guard
 
 Before and after reflection, the investigation captures:
@@ -112,9 +130,8 @@ state is identical.
 
 ## Next Safe Experiment
 
-Run the F12 investigation once in the expected tutorial step and preserve the diagnostic line,
-pre/post `state.json` files and `Player.log`. Use the concrete types reported there to decompile the
-closed placer, trackers and processors. The next code experiment should remain read-only and call
-only an evidenced allowability method with existing game-owned placement data. Do not invoke
-`ExecutePlacementAction`, create `ActionModifyBuildings`, or schedule a player action until that
-validation contract is proven.
+Run the F12 investigation once in the expected tutorial step and preserve both diagnostic lines,
+pre/post `state.json` files and `Player.log`. Confirm that semantic validation produces one expected
+building candidate and that every mutation guard remains false. Do not invoke
+`ExecutePlacementAction`, create `ActionModifyBuildings`, or schedule a player action; those remain
+outside the proven boundary.

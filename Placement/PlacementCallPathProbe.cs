@@ -44,7 +44,9 @@ public partial class Main
             if (!PlacementInvestigationCompleted)
             {
                 PlacementInvestigationCompleted = true;
-                RunPlacementCallPathInvestigation();
+                SemanticPlacementValidationContext context = CreateSemanticPlacementValidationContext();
+                RunPlacementCallPathInvestigation(context);
+                RunSemanticPlacementValidation(context);
             }
             else
             {
@@ -59,15 +61,11 @@ public partial class Main
         }
     }
 
-    private void RunPlacementCallPathInvestigation()
+    private void RunPlacementCallPathInvestigation(SemanticPlacementValidationContext context)
     {
-        RuntimeStatus runtime = ProbeRuntimeStatus();
-        LearningSurfaceStatus learningSurface = runtime.GameplaySessionDetected
-            ? ProbeLearningSurface(runtime)
-            : LearningSurfaceStatus.SkippedNotInGameplay();
-        PlacedBuildingsSurface beforeBuildings = runtime.GameplaySessionDetected
-            ? ProbePlacedBuildings(runtime, learningSurface)
-            : PlacedBuildingsSurface.SkippedNotInGameplay();
+        RuntimeStatus runtime = context.Runtime;
+        LearningSurfaceStatus learningSurface = context.LearningSurface;
+        PlacedBuildingsSurface beforeBuildings = context.BeforeBuildings;
         PlacementCallPathDiagnostic diagnostic = new PlacementCallPathDiagnostic
         {
             SchemaVersion = "placement_call_path.0.1",

@@ -23,6 +23,7 @@ This repo exists to observe the live game state safely. It does not place buildi
 - Coordinate model export is working.
 - Event JSONL export is working.
 - A developer-only F12 placement call-path investigation is available and remains read-only.
+- The same F12 press runs a native semantic Mini-Miner validation experiment without confirmation or action scheduling.
 - No command or action execution surface exists.
 
 Current schema versions:
@@ -50,6 +51,7 @@ Current schema versions:
 10. Exposes the coordinate model:
    observed spaces, runtime-backed `global_chunk -> global_tile` scale, `TILES_PER_CHUNK = 20`, and bounded conversion examples.
 11. On one explicit F12 press per mod load, records focused placement call-path metadata without invoking placement methods.
+12. Exercises the registered extractor line placer's native processor chain with start and end fixed to one highlighted tile, then discards the temporary placement state.
 
 ## What This Mod Does Not Do
 
@@ -82,6 +84,7 @@ Files:
 - `spatial_substrate.json`
 - `events.jsonl`
 - `placement_call_path.jsonl` (created only after the developer presses F12)
+- `semantic_placement_validation.jsonl` (created by the same F12 investigation)
 
 On Linux, the current persistent root is usually:
 
@@ -137,12 +140,20 @@ tail -n 5 "$ROOT/events.jsonl"
 
 tail -n 1 "$ROOT/placement_call_path.jsonl" | jq .
 
+tail -n 1 "$ROOT/semantic_placement_validation.jsonl" | jq .
+
 grep -iE "map_projector|mapproj|heartbeat|exception|error" "$SPZ2_PERSISTENT/Player.log"
 ```
 
 The F12 investigation must be run during the Mini-Miner placement tutorial step. It captures
 pre/post tutorial, highlight and building-state references, and reports whether those bounded
 surfaces remained gameplay-equivalent. It does not validate or execute placement.
+
+The semantic validation record is separate. It starts and stops the registered extractor placer
+synchronously, bypasses all human-input trackers, and invokes only the native placement processors
+with an unconfirmed semantic coordinate. It never creates or schedules a player action.
+Candidate identity is validated through the resolved extractor definition group; the observed
+concrete processor output is `ExtractorDefaultInternalVariant`.
 
 Expected current gameplay indicators:
 
