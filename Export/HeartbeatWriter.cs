@@ -92,6 +92,7 @@ public partial class Main
         }
 
         TryHandlePlacementCallPathTrigger();
+        TryProcessNativePlacementCommand();
 
         if (deltaTime > 0)
         {

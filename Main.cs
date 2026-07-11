@@ -84,6 +84,7 @@ public partial class Main : IMod
     private readonly string EventLogPath;
     private readonly string PlacementDiagnosticsPath;
     private readonly string SemanticPlacementValidationPath;
+    private readonly string CommandBridgePath;
     private RewirerHandle TickHandle;
     private bool TickHandleRegistered;
     private bool Disposed;
@@ -137,6 +138,7 @@ public partial class Main : IMod
         SemanticPlacementValidationPath = ResolveSiblingExportPath(
             ExportPath,
             "semantic_placement_validation.jsonl");
+        CommandBridgePath = ResolveSiblingExportPath(ExportPath, "command_bridge");
         Logger.Info?.Log($"map_projector heartbeat export path: {ExportPath}");
         RegisterHeartbeatTick();
         WriteHeartbeat();
