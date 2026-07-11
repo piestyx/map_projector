@@ -91,6 +91,8 @@ public partial class Main
             return;
         }
 
+        TryHandlePlacementCallPathTrigger();
+
         if (deltaTime > 0)
         {
             SecondsUntilNextHeartbeat -= deltaTime;

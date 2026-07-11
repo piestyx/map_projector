@@ -125,6 +125,11 @@
             <HintPath>$(SPZ2_PATH)/UnityEngine.CoreModule.dll</HintPath>
             <Private>False</Private>
         </Reference>
+
+        <Reference Include="Unity.InputSystem">
+            <HintPath>$(SPZ2_PATH)/Unity.InputSystem.dll</HintPath>
+            <Private>False</Private>
+        </Reference>
         
     </ItemGroup>
 </Project>

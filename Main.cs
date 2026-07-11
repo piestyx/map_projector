@@ -74,6 +74,7 @@ public partial class Main : IMod
     private const int MaxSpatialSubstrateItems = 32;
     private const int MaxSpatialSubstrateFootprintCells = 64;
     private const int MaxSpatialSubstrateFootprintCountProbe = 512;
+    private const int MaxPlacementDiagnosticMembers = 64;
 
     private readonly ILogger Logger;
     private readonly List<string> DiagnosticErrors = new List<string>();
@@ -81,9 +82,12 @@ public partial class Main : IMod
     private readonly string ExportPath;
     private readonly string SpatialSubstrateExportPath;
     private readonly string EventLogPath;
+    private readonly string PlacementDiagnosticsPath;
     private RewirerHandle TickHandle;
     private bool TickHandleRegistered;
     private bool Disposed;
+    private bool PlacementInvestigationTriggerLatched;
+    private bool PlacementInvestigationCompleted;
     private bool FirstSuccessfulWriteLogged;
     private bool FirstProbeSuccessLogged;
     private bool FirstProbeFailureLogged;
@@ -128,6 +132,7 @@ public partial class Main : IMod
 
         SpatialSubstrateExportPath = ResolveSiblingExportPath(ExportPath, "spatial_substrate.json");
         EventLogPath = ResolveSiblingExportPath(ExportPath, "events.jsonl");
+        PlacementDiagnosticsPath = ResolveSiblingExportPath(ExportPath, "placement_call_path.jsonl");
         Logger.Info?.Log($"map_projector heartbeat export path: {ExportPath}");
         RegisterHeartbeatTick();
         WriteHeartbeat();

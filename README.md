@@ -22,6 +22,7 @@ This repo exists to observe the live game state safely. It does not place buildi
 - Spatial substrate split export is working.
 - Coordinate model export is working.
 - Event JSONL export is working.
+- A developer-only F12 placement call-path investigation is available and remains read-only.
 - No command or action execution surface exists.
 
 Current schema versions:
@@ -48,13 +49,14 @@ Current schema versions:
    islands or chunk groups, definitions, chunk footprint, bounds, and orientation.
 10. Exposes the coordinate model:
    observed spaces, runtime-backed `global_chunk -> global_tile` scale, `TILES_PER_CHUNK = 20`, and bounded conversion examples.
+11. On one explicit F12 press per mod load, records focused placement call-path metadata without invoking placement methods.
 
 ## What This Mod Does Not Do
 
 This mod observes. It does not play.
 
 - No command ingestion.
-- No keyboard or mouse control.
+- No keyboard or mouse gameplay control. F12 only triggers read-only diagnostics.
 - No building placement.
 - No deletion.
 - No save mutation.
@@ -79,6 +81,7 @@ Files:
 - `state.json`
 - `spatial_substrate.json`
 - `events.jsonl`
+- `placement_call_path.jsonl` (created only after the developer presses F12)
 
 On Linux, the current persistent root is usually:
 
@@ -132,8 +135,14 @@ jq '.schema_version, .available, .status, .coordinate_space, .islands.count' "$R
 
 tail -n 5 "$ROOT/events.jsonl"
 
+tail -n 1 "$ROOT/placement_call_path.jsonl" | jq .
+
 grep -iE "map_projector|mapproj|heartbeat|exception|error" "$SPZ2_PERSISTENT/Player.log"
 ```
+
+The F12 investigation must be run during the Mini-Miner placement tutorial step. It captures
+pre/post tutorial, highlight and building-state references, and reports whether those bounded
+surfaces remained gameplay-equivalent. It does not validate or execute placement.
 
 Expected current gameplay indicators:
 
@@ -308,4 +317,3 @@ tail -n 5 "$SPZ2_PERSISTENT/orielle/shapez2/map_projector/events.jsonl"
 |   2   | Action-surface observation        | mod           | Observe selected tool / placement preview / validity |
 |   3   | Execution research                | mod/interface | Decide UI automation vs command bridge               |
 |   4   | Live-gated proving                | both          | Controlled tutorial step completion                  |
-
