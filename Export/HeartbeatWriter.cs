@@ -151,6 +151,7 @@ public partial class Main
                 exportTick: ExportTick,
                 exportedAtUtc: exportedAtUtc,
                 runtime: Runtime,
+                lastOrielleCommand: ReadLatestOrielleCommandStatus(),
                 reconnaissance: reconnaissance,
                 learningSurface: learningSurface,
                 placedBuildings: placedBuildings,

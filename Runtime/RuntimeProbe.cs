@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using ShapezShifter.Kit;
 
 namespace mapproj;
@@ -38,6 +39,7 @@ public partial class Main
 
             status.GameplaySessionDetected = TryDetectGameplaySession(out string gameplaySessionSignal);
             status.GameplaySessionSignal = gameplaySessionSignal;
+            status.GameInstanceId = ResolveGameInstanceId(status.GameplaySessionDetected);
             status.ProbeStatus = status.GameplaySessionDetected
                 ? RuntimeProbeStatus.GameplaySessionDetected
                 : RuntimeProbeStatus.RuntimeAvailableMapHandleOnly;
@@ -192,6 +194,37 @@ public partial class Main
         }
 
         return localPlayer.CurrentMap;
+    }
+
+    private string ResolveGameInstanceId(bool gameplaySessionDetected)
+    {
+        if (!gameplaySessionDetected)
+        {
+            LastObservedGameInstanceHandle = null;
+            CurrentGameInstanceId = null;
+            return null;
+        }
+
+        object currentMapHandle = TryGetCurrentMapHandle();
+        if (currentMapHandle == null)
+        {
+            LastObservedGameInstanceHandle = null;
+            CurrentGameInstanceId = null;
+            return null;
+        }
+
+        if (!ReferenceEquals(currentMapHandle, LastObservedGameInstanceHandle))
+        {
+            GameInstanceEpoch++;
+            LastObservedGameInstanceHandle = currentMapHandle;
+            CurrentGameInstanceId = string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "game-instance-{0:D8}-map-{1:x8}",
+                GameInstanceEpoch,
+                RuntimeHelpers.GetHashCode(currentMapHandle));
+        }
+
+        return CurrentGameInstanceId;
     }
 
     private object TryGetTutorialManager()

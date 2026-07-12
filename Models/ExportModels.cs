@@ -22,6 +22,7 @@ internal sealed class RuntimeStatus
     public bool CurrentMapHandleAvailable;
     public bool GameplaySessionDetected;
     public string GameplaySessionSignal;
+    public string GameInstanceId;
     public string ProbeStatus;
 
     public static RuntimeStatus NotChecked()
@@ -34,9 +35,34 @@ internal sealed class RuntimeStatus
             CurrentMapHandleAvailable = false,
             GameplaySessionDetected = false,
             GameplaySessionSignal = null,
+            GameInstanceId = null,
             ProbeStatus = RuntimeProbeStatus.NotChecked
         };
     }
+}
+
+internal sealed class LastOrielleCommandStatus
+{
+    public string SchemaVersion = "shapez2.last_orielle_command.v1";
+    public string GameInstanceId;
+    public string CommandId;
+    public string CorrelationId;
+    public string CommandType;
+    public string LifecycleState;
+    public string TerminalDisposition;
+    public string TerminalReason;
+    public string ProcessedAtUtc;
+    public string CurrentRevision;
+    public string AcceptedRevision;
+    public string Orientation;
+    public LastOrielleCommandCoordinate Coordinate;
+}
+
+internal sealed class LastOrielleCommandCoordinate
+{
+    public int X;
+    public int Y;
+    public int Z;
 }
 
 internal static class ReconnaissanceStatusValues

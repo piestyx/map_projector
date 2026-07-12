@@ -19,6 +19,7 @@ internal static class HeartbeatJson
         int exportTick,
         DateTime exportedAtUtc,
         RuntimeStatus runtime,
+        LastOrielleCommandStatus lastOrielleCommand,
         ReconnaissanceStatus reconnaissance,
         LearningSurfaceStatus learningSurface,
         PlacedBuildingsSurface placedBuildings,
@@ -68,7 +69,7 @@ internal static class HeartbeatJson
 
         StringBuilder json = new StringBuilder();
         json.AppendLine("{");
-        json.AppendLine("  \"schema_version\": \"1.5\",");
+        json.AppendLine("  \"schema_version\": \"1.6\",");
         json.AppendLine("  \"source\": \"shapez2_map_projector\",");
         json.AppendLine("  \"mod_loaded\": true,");
         json.Append("  \"export_tick\": ");
@@ -97,6 +98,12 @@ internal static class HeartbeatJson
             AppendJsonString(json, runtime.GameplaySessionSignal);
             json.AppendLine(",");
         }
+        if (!string.IsNullOrWhiteSpace(runtime.GameInstanceId))
+        {
+            json.Append("    \"game_instance_id\": ");
+            AppendJsonString(json, runtime.GameInstanceId);
+            json.AppendLine(",");
+        }
 
         json.Append("    \"probe_status\": ");
         AppendJsonString(json, runtime.ProbeStatus);
@@ -113,6 +120,8 @@ internal static class HeartbeatJson
         AppendCoordinateModel(json, coordinateModel);
         json.AppendLine(",");
         AppendObservationTrace(json, observationTrace);
+        json.AppendLine(",");
+        AppendLastOrielleCommand(json, lastOrielleCommand);
         json.AppendLine(",");
         json.AppendLine("  \"diagnostics\": {");
         AppendStringArrayProperty(json, "errors", errors, trailingComma: true);
@@ -212,6 +221,37 @@ internal static class HeartbeatJson
         AppendJsonIntProperty(json, "    ", "max_items", placedBuildings.MaxItems, trailingComma: true);
         AppendPlacedBuildingItemsProperty(json, placedBuildings.Items, trailingComma: true);
         AppendNullableStringProperty(json, "    ", "source_signal", placedBuildings.SourceSignal, trailingComma: false);
+        json.Append("  }");
+    }
+
+    private static void AppendLastOrielleCommand(
+        StringBuilder json,
+        LastOrielleCommandStatus command)
+    {
+        if (command == null)
+        {
+            json.Append("  \"last_orielle_command\": null");
+            return;
+        }
+
+        json.AppendLine("  \"last_orielle_command\": {");
+        AppendNullableStringProperty(json, "    ", "schema_version", command.SchemaVersion, trailingComma: true);
+        AppendNullableStringProperty(json, "    ", "game_instance_id", command.GameInstanceId, trailingComma: true);
+        AppendNullableStringProperty(json, "    ", "command_id", command.CommandId, trailingComma: true);
+        AppendNullableStringProperty(json, "    ", "correlation_id", command.CorrelationId, trailingComma: true);
+        AppendNullableStringProperty(json, "    ", "command_type", command.CommandType, trailingComma: true);
+        AppendNullableStringProperty(json, "    ", "lifecycle_state", command.LifecycleState, trailingComma: true);
+        AppendNullableStringProperty(json, "    ", "terminal_disposition", command.TerminalDisposition, trailingComma: true);
+        AppendNullableStringProperty(json, "    ", "terminal_reason", command.TerminalReason, trailingComma: true);
+        AppendNullableStringProperty(json, "    ", "processed_at_utc", command.ProcessedAtUtc, trailingComma: true);
+        AppendNullableStringProperty(json, "    ", "current_revision", command.CurrentRevision, trailingComma: true);
+        AppendNullableStringProperty(json, "    ", "accepted_revision", command.AcceptedRevision, trailingComma: true);
+        AppendNullableStringProperty(json, "    ", "orientation", command.Orientation, trailingComma: true);
+        json.AppendLine("    \"coordinate\": {");
+        AppendJsonIntProperty(json, "      ", "x", command.Coordinate?.X ?? 0, trailingComma: true);
+        AppendJsonIntProperty(json, "      ", "y", command.Coordinate?.Y ?? 0, trailingComma: true);
+        AppendJsonIntProperty(json, "      ", "z", command.Coordinate?.Z ?? 0, trailingComma: false);
+        json.AppendLine("    }");
         json.Append("  }");
     }
 

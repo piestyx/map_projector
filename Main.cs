@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Core.Logging;
 using ShapezShifter.Flow;
 using ShapezShifter.Hijack;
@@ -119,6 +120,9 @@ public partial class Main : IMod
     private float SecondsUntilNextHeartbeat = HeartbeatIntervalSeconds;
     private int ExportTick;
     private string LastWrittenMeaningfulEventIdentity;
+    private object LastObservedGameInstanceHandle;
+    private int GameInstanceEpoch;
+    private string CurrentGameInstanceId;
 
     public Main(ILogger logger)
     {

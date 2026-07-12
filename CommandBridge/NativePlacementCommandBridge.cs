@@ -29,14 +29,23 @@ public partial class Main
         if (string.IsNullOrWhiteSpace(CommandBridgePath)) return;
         string inbox = Path.Combine(CommandBridgePath, "inbox");
         string outbox = Path.Combine(CommandBridgePath, "outbox");
+        string processing = Path.Combine(CommandBridgePath, "processing");
+        string archive = Path.Combine(CommandBridgePath, "archive");
+        string ledger = Path.Combine(CommandBridgePath, "ledger");
         try
         {
             Directory.CreateDirectory(inbox);
             Directory.CreateDirectory(outbox);
+            Directory.CreateDirectory(processing);
+            Directory.CreateDirectory(archive);
+            RecoverProcessingCommands(processing, archive, outbox, ledger);
             string[] files = Directory.GetFiles(inbox, "*.json");
             Array.Sort(files, StringComparer.Ordinal);
             if (files.Length == 0) return;
-            ProcessNativePlacementCommand(files[0], outbox);
+            string claimed = Path.Combine(processing, Path.GetFileName(files[0]));
+            if (File.Exists(claimed)) return;
+            File.Move(files[0], claimed);
+            ProcessNativePlacementCommand(claimed, outbox, archive, ledger);
         }
         catch (Exception ex)
         {
@@ -44,9 +53,10 @@ public partial class Main
         }
     }
 
-    private void ProcessNativePlacementCommand(string path, string outbox)
+    private void ProcessNativePlacementCommand(string path, string outbox, string archive, string ledgerDirectory)
     {
         NativePlacementCommand command = null;
+        CommandLedgerEntry ledger = null;
         NativeCommandResult result = new NativeCommandResult { Disposition = "failed", ReasonCode = "unexpected_failure" };
         try
         {
@@ -54,6 +64,38 @@ public partial class Main
             StrictCommandEnvelope.ValidateValues(command);
             result.CommandId = command.CommandId;
             result.CorrelationId = command.CorrelationId;
+            string digest = PersistentCommandLedger.DigestFile(path);
+            ledger = PersistentCommandLedger.Load(ledgerDirectory, command.CommandId);
+            if (ledger != null)
+            {
+                if (!string.Equals(ledger.CommandDigest, digest, StringComparison.Ordinal))
+                {
+                    result.Disposition = "rejected";
+                    result.ReasonCode = "command_payload_mismatch";
+                    WriteNativePlacementResult(outbox, result, ".mismatch");
+                    return;
+                }
+                result.Disposition = ledger.State == "terminal" ? "duplicate" : "uncertain";
+                result.ReasonCode = ledger.State == "terminal"
+                    ? "duplicate_original_" + ledger.TerminalDisposition
+                    : "execution_state_" + ledger.State;
+                WriteNativePlacementResult(outbox, result, ".recovery");
+                return;
+            }
+            ledger = new CommandLedgerEntry
+            {
+                CommandId = command.CommandId,
+                CorrelationId = command.CorrelationId,
+                SessionIdentity = command.SessionIdentity,
+                CommandType = command.CommandType,
+                Orientation = command.Orientation,
+                CoordinateX = command.X,
+                CoordinateY = command.Y,
+                CoordinateZ = command.Z,
+                CommandDigest = digest,
+                State = "claimed"
+            };
+            PersistentCommandLedger.Save(ledgerDirectory, ledger);
             string response = Path.Combine(outbox, command.CommandId + ".json");
             if (File.Exists(response) || !DisposedNativeCommandIds.Add(command.CommandId))
             {
@@ -62,7 +104,7 @@ public partial class Main
                 result.ReasonCode = "duplicate_command";
                 return;
             }
-            ExecuteNativePlacementCommand(command, result, outbox);
+            ExecuteNativePlacementCommand(command, result, outbox, ledger, ledgerDirectory);
         }
         catch (SerializationException)
         {
@@ -80,12 +122,37 @@ public partial class Main
         {
             result.ProcessedAtUtc = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
             if (command != null) result.CommandId = command.CommandId;
+            if (ledger != null && ledger.State != "terminal")
+            {
+                if (ledger.State == "execution_started")
+                {
+                    ledger.State = "uncertain";
+                    ledger.TerminalReason = "terminal_response_missing_after_execution_started";
+                }
+                else
+                {
+                    ledger.State = "terminal";
+                    ledger.TerminalDisposition = result.Disposition;
+                    ledger.TerminalReason = result.ReasonCode;
+                }
+                PersistentCommandLedger.Save(ledgerDirectory, ledger);
+            }
             WriteNativePlacementResult(outbox, result);
-            try { File.Delete(path); } catch (IOException) { }
+            try
+            {
+                string archived = Path.Combine(archive, Path.GetFileName(path));
+                if (!File.Exists(archived)) File.Move(path, archived);
+            }
+            catch (IOException) { }
         }
     }
 
-    private void ExecuteNativePlacementCommand(NativePlacementCommand command, NativeCommandResult result, string outbox)
+    private void ExecuteNativePlacementCommand(
+        NativePlacementCommand command,
+        NativeCommandResult result,
+        string outbox,
+        CommandLedgerEntry ledger,
+        string ledgerDirectory)
     {
         result.ReceivedAtUtc = command.IssuedAt;
         if (command.SchemaVersion != NativeCommandSchema || command.CommandType != NativeCommandType ||
@@ -99,7 +166,8 @@ public partial class Main
         RuntimeStatus runtime = context.Runtime;
         LearningSurfaceStatus learning = context.LearningSurface;
         if (!runtime.GameplaySessionDetected) { Reject(result, "session_unavailable"); return; }
-        if (!string.Equals(runtime.GameplaySessionSignal, command.SessionIdentity, StringComparison.Ordinal)) { Reject(result, "session_mismatch"); return; }
+        if (string.IsNullOrWhiteSpace(runtime.GameInstanceId)) { Reject(result, "session_unavailable"); return; }
+        if (!string.Equals(runtime.GameInstanceId, command.SessionIdentity, StringComparison.Ordinal)) { Reject(result, "session_mismatch"); return; }
         string currentRevision;
         using (SHA256 sha = SHA256.Create())
         {
@@ -109,6 +177,8 @@ public partial class Main
             currentRevision = revision.ToString();
         }
         if (!string.Equals(currentRevision, command.ExpectedStateRevision, StringComparison.Ordinal)) { Reject(result, "revision_mismatch"); return; }
+        result.CurrentRevision = currentRevision;
+        ledger.GameInstanceId = runtime.GameInstanceId;
         if (!string.Equals(learning?.Tutorial?.StepId, ExpectedMiniMinerTutorialStep, StringComparison.Ordinal)) { Reject(result, "tutorial_mismatch"); return; }
 
         List<PlacementDiagnosticCell> highlighted = BuildMiniMinerDiagnosticCells(learning);
@@ -163,6 +233,9 @@ public partial class Main
                 result.Diagnostic = SemanticDiagnosticSummary(semantic);
                 return;
             }
+            ledger.State = "validated";
+            ledger.ObservationRevision = currentRevision;
+            PersistentCommandLedger.Save(ledgerDirectory, ledger);
             // This is the runner-owned path: it creates and schedules the native action itself.
             SetBoolPropertyRequired(input, "Confirmed", true);
             System.Reflection.MethodInfo execute = runnerObject.GetType().GetMethod(
@@ -171,10 +244,22 @@ public partial class Main
             if (execute == null) { Reject(result, "scheduling_absent"); return; }
             result.Disposition = "accepted";
             result.ReasonCode = "native_preconditions_passed";
+            result.AcceptedRevision = currentRevision;
+            ledger.State = "accepted";
+            ledger.AcceptedDisposition = result.Disposition;
+            ledger.AcceptedRevision = currentRevision;
+            PersistentCommandLedger.Save(ledgerDirectory, ledger);
             WriteNativePlacementResult(outbox, result, ".accepted");
+            ledger.State = "execution_started";
+            ledger.ExecutionAttempted = true;
+            PersistentCommandLedger.Save(ledgerDirectory, ledger);
             execute.Invoke(runnerObject, null);
             result.Disposition = "executed";
             result.ReasonCode = "native_execution_invoked";
+            ledger.State = "terminal";
+            ledger.TerminalDisposition = result.Disposition;
+            ledger.TerminalReason = result.ReasonCode;
+            PersistentCommandLedger.Save(ledgerDirectory, ledger);
         }
         finally
         {
@@ -185,6 +270,60 @@ public partial class Main
     }
 
     private static void Reject(NativeCommandResult result, string reason) { result.Disposition = "rejected"; result.ReasonCode = reason; }
+
+    private void RecoverProcessingCommands(
+        string processing,
+        string archive,
+        string outbox,
+        string ledgerDirectory)
+    {
+        string[] files = Directory.GetFiles(processing, "*.json");
+        Array.Sort(files, StringComparer.Ordinal);
+        for (int i = 0; i < files.Length; i++)
+        {
+            NativePlacementCommand command;
+            try { command = ReadNativePlacementCommand(files[i]); }
+            catch { continue; }
+            CommandLedgerEntry ledger = PersistentCommandLedger.Load(ledgerDirectory, command.CommandId);
+            NativeCommandResult result = new NativeCommandResult
+            {
+                CommandId = command.CommandId,
+                CorrelationId = command.CorrelationId,
+                ProcessedAtUtc = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
+                CleanupCompleted = true
+            };
+            if (ledger == null)
+            {
+                result.Disposition = "rejected";
+                result.ReasonCode = "orphaned_processing_without_ledger";
+            }
+            else if (ledger.State == "terminal")
+            {
+                result.Disposition = "duplicate";
+                result.ReasonCode = "duplicate_original_" + ledger.TerminalDisposition;
+            }
+            else if (ledger.State == "execution_started" || ledger.State == "uncertain")
+            {
+                ledger.State = "uncertain";
+                ledger.TerminalReason = "recovered_after_execution_started";
+                PersistentCommandLedger.Save(ledgerDirectory, ledger);
+                result.Disposition = "uncertain";
+                result.ReasonCode = "execution_started_terminal_unknown";
+            }
+            else
+            {
+                ledger.State = "terminal";
+                ledger.TerminalDisposition = "rejected";
+                ledger.TerminalReason = "interrupted_before_execution";
+                PersistentCommandLedger.Save(ledgerDirectory, ledger);
+                result.Disposition = "rejected";
+                result.ReasonCode = "interrupted_before_execution";
+            }
+            WriteNativePlacementResult(outbox, result, ".recovery");
+            string archived = Path.Combine(archive, Path.GetFileName(files[i]));
+            if (!File.Exists(archived)) File.Move(files[i], archived);
+        }
+    }
 
     private static string MapSemanticRejection(string reason)
     {
@@ -251,6 +390,41 @@ public partial class Main
         }
         File.Move(temporary, destination);
     }
+
+    private LastOrielleCommandStatus ReadLatestOrielleCommandStatus()
+    {
+        if (string.IsNullOrWhiteSpace(CommandBridgePath))
+        {
+            return null;
+        }
+
+        CommandLedgerEntry ledger = PersistentCommandLedger.LoadLatest(Path.Combine(CommandBridgePath, "ledger"));
+        if (ledger == null || string.IsNullOrWhiteSpace(ledger.CommandId) || string.IsNullOrWhiteSpace(ledger.CorrelationId))
+        {
+            return null;
+        }
+
+        return new LastOrielleCommandStatus
+        {
+            GameInstanceId = ledger.GameInstanceId,
+            CommandId = ledger.CommandId,
+            CorrelationId = ledger.CorrelationId,
+            CommandType = ledger.CommandType,
+            LifecycleState = ledger.State,
+            TerminalDisposition = ledger.TerminalDisposition,
+            TerminalReason = ledger.TerminalReason,
+            ProcessedAtUtc = ledger.UpdatedAtUtc,
+            CurrentRevision = ledger.ObservationRevision,
+            AcceptedRevision = ledger.AcceptedRevision,
+            Orientation = ledger.Orientation,
+            Coordinate = new LastOrielleCommandCoordinate
+            {
+                X = ledger.CoordinateX,
+                Y = ledger.CoordinateY,
+                Z = ledger.CoordinateZ
+            }
+        };
+    }
 }
 
 [DataContract]
@@ -296,4 +470,6 @@ internal sealed class NativeCommandResult
     [DataMember(Name="exception_type")] public string ExceptionType;
     [DataMember(Name="cleanup_completed")] public bool CleanupCompleted;
     [DataMember(Name="diagnostic")] public string Diagnostic;
+    [DataMember(Name="current_revision")] public string CurrentRevision;
+    [DataMember(Name="accepted_revision")] public string AcceptedRevision;
 }
