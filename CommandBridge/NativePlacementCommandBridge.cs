@@ -21,7 +21,8 @@ public partial class Main
 {
     private const string NativeCommandSchema = "orielle.shapez2.command.1";
     private const string NativeCommandType = "place_mini_miner_v1";
-    private const string NativeCommandOrientation = "NoRotate";
+    private const string NativeCommandSchemaV2 = "orielle.shapez2.command.2";
+    private const string NativeCommandTypeV2 = "place_mini_miner_v2";
     private readonly HashSet<string> DisposedNativeCommandIds = new HashSet<string>(StringComparer.Ordinal);
 
     private void TryProcessNativePlacementCommand()
@@ -178,8 +179,10 @@ public partial class Main
         string ledgerDirectory)
     {
         result.ReceivedAtUtc = command.IssuedAt;
-        if (command.SchemaVersion != NativeCommandSchema || command.CommandType != NativeCommandType ||
-            command.Orientation != NativeCommandOrientation || string.IsNullOrWhiteSpace(command.AuthorityDecisionId) ||
+        bool versionOne = command.SchemaVersion == NativeCommandSchema && command.CommandType == NativeCommandType;
+        bool versionTwo = command.SchemaVersion == NativeCommandSchemaV2 && command.CommandType == NativeCommandTypeV2;
+        if ((!versionOne && !versionTwo) || !TryParseNativeOrientation(command.Orientation, out GridRotation requestedRotation) ||
+            (versionOne && requestedRotation != GridRotation.NoRotate) || string.IsNullOrWhiteSpace(command.AuthorityDecisionId) ||
             string.IsNullOrWhiteSpace(command.AuthorityPolicyVersion))
         { Reject(result, "malformed_command"); return; }
         if (!DateTime.TryParse(command.ExpiresAt, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out DateTime expiresAt) || expiresAt <= DateTime.UtcNow)
@@ -226,13 +229,13 @@ public partial class Main
         bool started = false;
         try
         {
-            runner.StartPlacement(placer, false, GridRotation.NoRotate); started = true;
+            runner.StartPlacement(placer, false, requestedRotation); started = true;
             if (!runner.TryGetCurrentPlacer(out IEntityPlacer current, out data) || !ReferenceEquals(current, placer) || !(data is OverlappingPlacementData))
             { Reject(result, "candidate_mismatch"); return; }
             object input = ExtractPlacementInput(placer.PlacementInput);
             if (!IsExpectedExtractorPlacementInput(input)) { Reject(result, "candidate_mismatch"); return; }
             GlobalTileCoordinate coordinate = new GlobalTileCoordinate(command.X, command.Y, checked((short)command.Z));
-            PopulateSemanticPlacementInput(input, coordinate);
+            PopulateSemanticPlacementInput(input, coordinate, requestedRotation);
             object errorsObject = TryGetFieldValueRecursive(runnerObject, "PlacementErrors");
             object mapObject = TryGetFieldValueRecursive(runnerObject, "Map") ?? TryGetCurrentMapHandle();
             if (!(errorsObject is IPlacementErrors errors) || !(mapObject is IMapModel map)) { Reject(result, "candidate_mismatch"); return; }
@@ -251,7 +254,14 @@ public partial class Main
             semantic.PlacerType = placer.GetType().FullName;
             semantic.PlacementDataType = data.GetType().FullName;
             semantic.PlacementInputType = input.GetType().FullName;
-            InspectSemanticPlacementResult(semantic, data, errors, group, tool, (List<string>)semantic.RejectionReasons);
+            InspectSemanticPlacementResult(
+                semantic,
+                data,
+                errors,
+                group,
+                tool,
+                (List<string>)semantic.RejectionReasons,
+                requestedRotation);
             if (semantic.RejectionReasons.Count != 0)
             {
                 result.Disposition = "rejected";
@@ -299,6 +309,18 @@ public partial class Main
     }
 
     private static void Reject(NativeCommandResult result, string reason) { result.Disposition = "rejected"; result.ReasonCode = reason; }
+
+    private static bool TryParseNativeOrientation(string value, out GridRotation rotation)
+    {
+        switch (value)
+        {
+            case "NoRotate": rotation = GridRotation.NoRotate; return true;
+            case "RotateCW": rotation = GridRotation.RotateCW; return true;
+            case "Rotate180": rotation = GridRotation.Rotate180; return true;
+            case "RotateCCW": rotation = GridRotation.RotateCCW; return true;
+            default: rotation = GridRotation.NoRotate; return false;
+        }
+    }
 
     private void RecoverProcessingCommands(
         string processing,

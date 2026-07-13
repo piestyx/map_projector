@@ -607,6 +607,25 @@ public partial class Main
         LearningToolItem tool,
         List<string> rejectionReasons)
     {
+        InspectSemanticPlacementResult(
+            diagnostic,
+            placementData,
+            placementErrors,
+            expectedDefinitionGroup,
+            tool,
+            rejectionReasons,
+            GridRotation.NoRotate);
+    }
+
+    private static void InspectSemanticPlacementResult(
+        SemanticPlacementValidationDiagnostic diagnostic,
+        IPlacementData placementData,
+        IPlacementErrors placementErrors,
+        IBuildingDefinitionGroup expectedDefinitionGroup,
+        LearningToolItem tool,
+        List<string> rejectionReasons,
+        GridRotation expectedRotation)
+    {
         List<BuildingPlacement> buildings = new List<BuildingPlacement>();
         List<IslandPlacement> islands = new List<IslandPlacement>();
         placementData.GetAllBuildings(buildings);
@@ -651,7 +670,7 @@ public partial class Main
             }
             if (!string.Equals(
                     diagnostic.CandidateRotation,
-                    GridRotation.NoRotate.ToString(),
+                    expectedRotation.ToString(),
                     StringComparison.Ordinal))
             {
                 Reject(rejectionReasons, "candidate_rotation_mismatch");

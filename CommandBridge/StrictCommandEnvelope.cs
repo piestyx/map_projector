@@ -70,7 +70,17 @@ internal static class StrictCommandEnvelope
             command.SourceProposalId, command.SourceActionId };
         for (int i = 0; i < values.Length; i++) if (string.IsNullOrWhiteSpace(values[i])) throw new FormatException("null or blank command field");
         if (command.Coordinate == null) throw new FormatException("coordinate is required");
-        if (command.SchemaVersion != "orielle.shapez2.command.1" || command.CommandType != "place_mini_miner_v1" || command.Orientation != "NoRotate" || command.PlacementInitiatorId != "ExtractorPlacementInitiator")
+        bool versionOne = command.SchemaVersion == "orielle.shapez2.command.1" &&
+                          command.CommandType == "place_mini_miner_v1";
+        bool versionTwo = command.SchemaVersion == "orielle.shapez2.command.2" &&
+                          command.CommandType == "place_mini_miner_v2";
+        bool supportedOrientation = command.Orientation == "NoRotate" ||
+                                    command.Orientation == "RotateCW" ||
+                                    command.Orientation == "Rotate180" ||
+                                    command.Orientation == "RotateCCW";
+        if ((!versionOne && !versionTwo) || !supportedOrientation ||
+            (versionOne && command.Orientation != "NoRotate") ||
+            command.PlacementInitiatorId != "ExtractorPlacementInitiator")
             throw new FormatException("unsupported command version or shape");
         if (!DateTime.TryParseExact(command.IssuedAt, "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _)
             || !DateTime.TryParseExact(command.ExpiresAt, "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _))
@@ -113,7 +123,8 @@ internal static class StrictCommandEnvelope
             ",\"expected_state_revision\":" + Quote(command.ExpectedStateRevision) +
             ",\"expires_at\":" + Quote(command.ExpiresAt) +
             ",\"issued_at\":" + Quote(command.IssuedAt) +
-            ",\"orientation\":\"NoRotate\",\"placement_initiator_id\":\"ExtractorPlacementInitiator\",\"schema_version\":\"orielle.shapez2.command.1\"" +
+            ",\"orientation\":" + Quote(command.Orientation) +
+            ",\"placement_initiator_id\":\"ExtractorPlacementInitiator\",\"schema_version\":" + Quote(command.SchemaVersion) +
             ",\"session_identity\":" + Quote(command.SessionIdentity) +
             ",\"source_action_id\":" + Quote(command.SourceActionId) +
             ",\"source_proposal_id\":" + Quote(command.SourceProposalId) + "}";
