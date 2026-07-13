@@ -15,6 +15,17 @@ internal static class StrictCommandEnvelope
         "session_identity", "expected_state_revision", "coordinate", "orientation", "placement_initiator_id",
         "authority_decision_id", "authority_policy_version", "source_proposal_id", "source_action_id"
     };
+    private static readonly HashSet<string> DeleteRoot = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "command_id", "correlation_id", "schema_version", "command_type", "issued_at", "expires_at",
+        "session_identity", "expected_state_revision", "coordinate", "expected_definition_id",
+        "expected_orientation", "creator_control_revision", "authority_decision_id",
+        "authority_policy_version", "source_proposal_id", "source_action_id"
+    };
+    private static readonly HashSet<string> DeleteNullable = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "expected_orientation"
+    };
     private static readonly HashSet<string> CreatorControlRoot = new HashSet<string>(StringComparer.Ordinal)
     {
         "record_id", "schema_version", "state", "revision", "issued_at", "expires_at", "reason", "source_id"
@@ -42,6 +53,15 @@ internal static class StrictCommandEnvelope
         if (!parser.End) throw new FormatException("trailing creator-control data");
     }
 
+    public static void ValidateDelete(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) throw new FormatException("empty command");
+        Parser parser = new Parser(json);
+        parser.Object(DeleteRoot, false, DeleteNullable);
+        parser.SkipWhitespace();
+        if (!parser.End) throw new FormatException("trailing command data");
+    }
+
     public static void ValidateValues(NativePlacementCommand command)
     {
         string[] values = { command.CommandId, command.CorrelationId, command.SchemaVersion, command.CommandType,
@@ -51,6 +71,27 @@ internal static class StrictCommandEnvelope
         for (int i = 0; i < values.Length; i++) if (string.IsNullOrWhiteSpace(values[i])) throw new FormatException("null or blank command field");
         if (command.Coordinate == null) throw new FormatException("coordinate is required");
         if (command.SchemaVersion != "orielle.shapez2.command.1" || command.CommandType != "place_mini_miner_v1" || command.Orientation != "NoRotate" || command.PlacementInitiatorId != "ExtractorPlacementInitiator")
+            throw new FormatException("unsupported command version or shape");
+        if (!DateTime.TryParseExact(command.IssuedAt, "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _)
+            || !DateTime.TryParseExact(command.ExpiresAt, "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _))
+            throw new FormatException("timestamps are not canonical UTC values");
+        string commandId = CanonicalId("cmd", command);
+        string correlationId = CanonicalId("cor", command);
+        if (!string.Equals(command.CommandId, commandId, StringComparison.Ordinal) || !string.Equals(command.CorrelationId, correlationId, StringComparison.Ordinal))
+            throw new FormatException("command or correlation ID does not match canonical content");
+    }
+
+    public static void ValidateValues(NativeDeletionCommand command)
+    {
+        string[] values = { command.CommandId, command.CorrelationId, command.SchemaVersion,
+            command.CommandType, command.IssuedAt, command.ExpiresAt, command.SessionIdentity,
+            command.ExpectedStateRevision, command.ExpectedDefinitionId, command.AuthorityDecisionId,
+            command.AuthorityPolicyVersion, command.SourceProposalId, command.SourceActionId };
+        for (int i = 0; i < values.Length; i++) if (string.IsNullOrWhiteSpace(values[i])) throw new FormatException("null or blank command field");
+        if (command.Coordinate == null || command.CreatorControlRevision < 1)
+            throw new FormatException("coordinate and positive creator control revision are required");
+        if (command.SchemaVersion != "orielle.shapez2.delete_command.1" || command.CommandType != "delete_mini_miner_v1" ||
+            (command.ExpectedDefinitionId != "ExtractorDefaultVariant" && command.ExpectedDefinitionId != "ExtractorDefaultInternalVariant"))
             throw new FormatException("unsupported command version or shape");
         if (!DateTime.TryParseExact(command.IssuedAt, "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _)
             || !DateTime.TryParseExact(command.ExpiresAt, "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _))
@@ -83,6 +124,31 @@ internal static class StrictCommandEnvelope
         return prefix + "-" + hex;
     }
 
+    private static string CanonicalId(string prefix, NativeDeletionCommand command)
+    {
+        string canonical = "{\"authority_decision_id\":" + Quote(command.AuthorityDecisionId) +
+            ",\"authority_policy_version\":" + Quote(command.AuthorityPolicyVersion) +
+            ",\"command_type\":\"delete_mini_miner_v1\"" +
+            ",\"coordinate\":{\"x\":" + command.X.ToString(CultureInfo.InvariantCulture) +
+            ",\"y\":" + command.Y.ToString(CultureInfo.InvariantCulture) +
+            ",\"z\":" + command.Z.ToString(CultureInfo.InvariantCulture) + "}" +
+            ",\"creator_control_revision\":" + command.CreatorControlRevision.ToString(CultureInfo.InvariantCulture) +
+            ",\"expected_definition_id\":" + Quote(command.ExpectedDefinitionId) +
+            ",\"expected_orientation\":" + (command.ExpectedOrientation == null ? "null" : Quote(command.ExpectedOrientation)) +
+            ",\"expected_state_revision\":" + Quote(command.ExpectedStateRevision) +
+            ",\"expires_at\":" + Quote(command.ExpiresAt) +
+            ",\"issued_at\":" + Quote(command.IssuedAt) +
+            ",\"schema_version\":\"orielle.shapez2.delete_command.1\"" +
+            ",\"session_identity\":" + Quote(command.SessionIdentity) +
+            ",\"source_action_id\":" + Quote(command.SourceActionId) +
+            ",\"source_proposal_id\":" + Quote(command.SourceProposalId) + "}";
+        using SHA256 sha = SHA256.Create();
+        byte[] digest = sha.ComputeHash(Encoding.UTF8.GetBytes(canonical));
+        StringBuilder hex = new StringBuilder(digest.Length * 2);
+        for (int i = 0; i < digest.Length; i++) hex.Append(digest[i].ToString("x2", CultureInfo.InvariantCulture));
+        return prefix + "-" + hex;
+    }
+
     private static string Quote(string value)
     {
         StringBuilder result = new StringBuilder("\"");
@@ -105,13 +171,16 @@ internal static class StrictCommandEnvelope
         public void Object(HashSet<string> allowed, bool nested, HashSet<string> nullable = null)
         {
             SkipWhitespace(); Expect('{'); HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal); SkipWhitespace();
-            if (!End && Text[Index] == '}') { Index++; if (!nested) throw new FormatException("missing command fields"); return; }
+            if (!End && Text[Index] == '}') { Index++; throw new FormatException("missing command fields"); }
             while (true)
             {
                 string name = String(); if (!allowed.Contains(name) || !seen.Add(name)) throw new FormatException("unknown or duplicate command field: " + name);
                 SkipWhitespace(); Expect(':');
                 if (name == "coordinate") Object(new HashSet<string>(new[] { "x", "y", "z" }, StringComparer.Ordinal), true); else Value(nullable != null && nullable.Contains(name));
-                SkipWhitespace(); if (!End && Text[Index] == ',') { Index++; continue; } Expect('}'); return;
+                SkipWhitespace(); if (!End && Text[Index] == ',') { Index++; continue; }
+                Expect('}');
+                if (seen.Count != allowed.Count) throw new FormatException("missing command fields");
+                return;
             }
         }
         private void Value(bool allowNull = false)

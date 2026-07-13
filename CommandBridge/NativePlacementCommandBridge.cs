@@ -45,12 +45,23 @@ public partial class Main
             string claimed = Path.Combine(processing, Path.GetFileName(files[0]));
             if (File.Exists(claimed)) return;
             File.Move(files[0], claimed);
-            ProcessNativePlacementCommand(claimed, outbox, archive, ledger);
+            ProcessNativeCommand(claimed, outbox, archive, ledger);
         }
         catch (Exception ex)
         {
             Logger.Error?.Log($"map_projector command bridge poll failed: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    private void ProcessNativeCommand(string path, string outbox, string archive, string ledgerDirectory)
+    {
+        string commandType = ReadNativeCommandType(path);
+        if (string.Equals(commandType, NativeDeletionCommandType, StringComparison.Ordinal))
+        {
+            ProcessNativeDeletionCommand(path, outbox, archive, ledgerDirectory);
+            return;
+        }
+        ProcessNativePlacementCommand(path, outbox, archive, ledgerDirectory);
     }
 
     private void ProcessNativePlacementCommand(string path, string outbox, string archive, string ledgerDirectory)
@@ -299,14 +310,29 @@ public partial class Main
         Array.Sort(files, StringComparer.Ordinal);
         for (int i = 0; i < files.Length; i++)
         {
-            NativePlacementCommand command;
-            try { command = ReadNativePlacementCommand(files[i]); }
+            string commandId;
+            string correlationId;
+            try
+            {
+                if (string.Equals(ReadNativeCommandType(files[i]), NativeDeletionCommandType, StringComparison.Ordinal))
+                {
+                    NativeDeletionCommand deletion = ReadNativeDeletionCommand(files[i]);
+                    commandId = deletion.CommandId;
+                    correlationId = deletion.CorrelationId;
+                }
+                else
+                {
+                    NativePlacementCommand placement = ReadNativePlacementCommand(files[i]);
+                    commandId = placement.CommandId;
+                    correlationId = placement.CorrelationId;
+                }
+            }
             catch { continue; }
-            CommandLedgerEntry ledger = PersistentCommandLedger.Load(ledgerDirectory, command.CommandId);
+            CommandLedgerEntry ledger = PersistentCommandLedger.Load(ledgerDirectory, commandId);
             NativeCommandResult result = new NativeCommandResult
             {
-                CommandId = command.CommandId,
-                CorrelationId = command.CorrelationId,
+                CommandId = commandId,
+                CorrelationId = correlationId,
                 ProcessedAtUtc = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
                 CleanupCompleted = true
             };
@@ -422,8 +448,7 @@ public partial class Main
             string.IsNullOrWhiteSpace(ledger.CorrelationId) ||
             string.IsNullOrWhiteSpace(ledger.CommandType) ||
             string.IsNullOrWhiteSpace(ledger.State) ||
-            string.IsNullOrWhiteSpace(ledger.UpdatedAtUtc) ||
-            string.IsNullOrWhiteSpace(ledger.Orientation))
+            string.IsNullOrWhiteSpace(ledger.UpdatedAtUtc))
         {
             return null;
         }
