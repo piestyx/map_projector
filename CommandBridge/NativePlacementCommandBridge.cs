@@ -96,6 +96,18 @@ public partial class Main
                 State = "claimed"
             };
             PersistentCommandLedger.Save(ledgerDirectory, ledger);
+            if (!CreatorControlReader.TryRead(CommandBridgePath, out CreatorControlRecord creatorControl, out string controlReason))
+            {
+                result.Disposition = "rejected";
+                result.ReasonCode = controlReason;
+                return;
+            }
+            if (creatorControl.State != "running")
+            {
+                result.Disposition = "rejected";
+                result.ReasonCode = "creator_control_" + creatorControl.State;
+                return;
+            }
             string response = Path.Combine(outbox, command.CommandId + ".json");
             if (File.Exists(response) || !DisposedNativeCommandIds.Add(command.CommandId))
             {
@@ -166,6 +178,9 @@ public partial class Main
         RuntimeStatus runtime = context.Runtime;
         LearningSurfaceStatus learning = context.LearningSurface;
         if (!runtime.GameplaySessionDetected) { Reject(result, "session_unavailable"); return; }
+        if (!CreatorControlReader.TryRead(CommandBridgePath, out CreatorControlRecord creatorControl, out string controlReason))
+        { Reject(result, controlReason); return; }
+        if (creatorControl.State != "running") { Reject(result, "creator_control_" + creatorControl.State); return; }
         if (string.IsNullOrWhiteSpace(runtime.GameInstanceId)) { Reject(result, "session_unavailable"); return; }
         if (!string.Equals(runtime.GameInstanceId, command.SessionIdentity, StringComparison.Ordinal)) { Reject(result, "session_mismatch"); return; }
         string currentRevision;
@@ -236,6 +251,9 @@ public partial class Main
             ledger.State = "validated";
             ledger.ObservationRevision = currentRevision;
             PersistentCommandLedger.Save(ledgerDirectory, ledger);
+            if (!CreatorControlReader.TryRead(CommandBridgePath, out creatorControl, out controlReason))
+            { Reject(result, controlReason); return; }
+            if (creatorControl.State != "running") { Reject(result, "creator_control_" + creatorControl.State); return; }
             // This is the runner-owned path: it creates and schedules the native action itself.
             SetBoolPropertyRequired(input, "Confirmed", true);
             System.Reflection.MethodInfo execute = runnerObject.GetType().GetMethod(
@@ -399,7 +417,13 @@ public partial class Main
         }
 
         CommandLedgerEntry ledger = PersistentCommandLedger.LoadLatest(Path.Combine(CommandBridgePath, "ledger"));
-        if (ledger == null || string.IsNullOrWhiteSpace(ledger.CommandId) || string.IsNullOrWhiteSpace(ledger.CorrelationId))
+        if (ledger == null ||
+            string.IsNullOrWhiteSpace(ledger.CommandId) ||
+            string.IsNullOrWhiteSpace(ledger.CorrelationId) ||
+            string.IsNullOrWhiteSpace(ledger.CommandType) ||
+            string.IsNullOrWhiteSpace(ledger.State) ||
+            string.IsNullOrWhiteSpace(ledger.UpdatedAtUtc) ||
+            string.IsNullOrWhiteSpace(ledger.Orientation))
         {
             return null;
         }

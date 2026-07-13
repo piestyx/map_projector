@@ -15,6 +15,14 @@ internal static class StrictCommandEnvelope
         "session_identity", "expected_state_revision", "coordinate", "orientation", "placement_initiator_id",
         "authority_decision_id", "authority_policy_version", "source_proposal_id", "source_action_id"
     };
+    private static readonly HashSet<string> CreatorControlRoot = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "record_id", "schema_version", "state", "revision", "issued_at", "expires_at", "reason", "source_id"
+    };
+    private static readonly HashSet<string> CreatorControlNullable = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "expires_at"
+    };
 
     public static void Validate(string json)
     {
@@ -23,6 +31,15 @@ internal static class StrictCommandEnvelope
         parser.Object(Root, false);
         parser.SkipWhitespace();
         if (!parser.End) throw new FormatException("trailing command data");
+    }
+
+    public static void ValidateCreatorControl(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) throw new FormatException("empty creator control");
+        Parser parser = new Parser(json);
+        parser.Object(CreatorControlRoot, false, CreatorControlNullable);
+        parser.SkipWhitespace();
+        if (!parser.End) throw new FormatException("trailing creator-control data");
     }
 
     public static void ValidateValues(NativePlacementCommand command)
@@ -85,7 +102,7 @@ internal static class StrictCommandEnvelope
         public bool End { get { return Index >= Text.Length; } }
         public Parser(string text) { Text = text; }
         public void SkipWhitespace() { while (!End && char.IsWhiteSpace(Text[Index])) Index++; }
-        public void Object(HashSet<string> allowed, bool nested)
+        public void Object(HashSet<string> allowed, bool nested, HashSet<string> nullable = null)
         {
             SkipWhitespace(); Expect('{'); HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal); SkipWhitespace();
             if (!End && Text[Index] == '}') { Index++; if (!nested) throw new FormatException("missing command fields"); return; }
@@ -93,18 +110,18 @@ internal static class StrictCommandEnvelope
             {
                 string name = String(); if (!allowed.Contains(name) || !seen.Add(name)) throw new FormatException("unknown or duplicate command field: " + name);
                 SkipWhitespace(); Expect(':');
-                if (name == "coordinate") Object(new HashSet<string>(new[] { "x", "y", "z" }, StringComparer.Ordinal), true); else Value();
+                if (name == "coordinate") Object(new HashSet<string>(new[] { "x", "y", "z" }, StringComparer.Ordinal), true); else Value(nullable != null && nullable.Contains(name));
                 SkipWhitespace(); if (!End && Text[Index] == ',') { Index++; continue; } Expect('}'); return;
             }
         }
-        private void Value()
+        private void Value(bool allowNull = false)
         {
             SkipWhitespace(); if (End) throw new FormatException("missing value");
             if (Text[Index] == '"') { String(); return; }
             if (Text[Index] == '{') { throw new FormatException("unexpected nested object"); }
             if (Text[Index] == '[') throw new FormatException("unexpected array");
             int start = Index; while (!End && Text[Index] != ',' && Text[Index] != '}') Index++;
-            string token = Text.Substring(start, Index - start).Trim(); if (token.Length == 0 || token == "null" || token == "true" || token == "false") throw new FormatException("invalid scalar value");
+            string token = Text.Substring(start, Index - start).Trim(); if (token.Length == 0 || (token == "null" && !allowNull) || token == "true" || token == "false") throw new FormatException("invalid scalar value");
         }
         private string String()
         {
