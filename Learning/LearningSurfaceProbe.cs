@@ -25,6 +25,7 @@ public partial class Main
             object playerInteraction = TryGetPlayerInteractionOrchestrator();
             object placementInitiatorRegistry = TryGetPlacementInitiatorRegistry(playerInteraction);
             learningSurface.Tutorial = ProbeLearningTutorial(currentStep, localizationResolver);
+            learningSurface.InteractiveTutorial = ProbeInteractiveTutorial(localizationResolver);
             learningSurface.HighlightTargets = ProbeLearningHighlightTargets(tutorialManager);
             learningSurface.AvailableTools = ProbeAvailableTools(
                 playerInteraction,

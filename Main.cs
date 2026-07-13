@@ -110,6 +110,8 @@ public partial class Main : IMod
     private FieldInfo GameSessionTutorialField;
     private FieldInfo GameSessionPlayerInteractionOrchestratorField;
     private FieldInfo GameSessionLocalizationManagerField;
+    private FieldInfo GameSessionDialogStackField;
+    private FieldInfo HudDialogStackOpenDialogsField;
     private FieldInfo PlayerInteractionToolbarField;
     private FieldInfo PlayerInteractionPlacementInitiatorRegistryField;
     private DateTime LastFailureLogUtc = DateTime.MinValue;

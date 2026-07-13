@@ -238,6 +238,7 @@ internal sealed class LearningSurfaceStatus
     public LearningTutorialSurface Tutorial;
     public LearningHighlightTargetsSurface HighlightTargets;
     public LearningAvailableToolsSurface AvailableTools;
+    public InteractiveTutorialSurface InteractiveTutorial;
 
     public static LearningSurfaceStatus NotAttemptedStatus()
     {
@@ -248,7 +249,8 @@ internal sealed class LearningSurfaceStatus
             Status = LearningSurfaceStatusValues.NotAttempted,
             Tutorial = LearningTutorialSurface.Unavailable(),
             HighlightTargets = LearningHighlightTargetsSurface.Unavailable(),
-            AvailableTools = LearningAvailableToolsSurface.NotAttempted()
+            AvailableTools = LearningAvailableToolsSurface.NotAttempted(),
+            InteractiveTutorial = InteractiveTutorialSurface.NotAttempted()
         };
     }
 
@@ -261,7 +263,8 @@ internal sealed class LearningSurfaceStatus
             Status = LearningSurfaceStatusValues.SkippedNotInGameplay,
             Tutorial = LearningTutorialSurface.Unavailable(),
             HighlightTargets = LearningHighlightTargetsSurface.Unavailable(),
-            AvailableTools = LearningAvailableToolsSurface.NotAttempted()
+            AvailableTools = LearningAvailableToolsSurface.NotAttempted(),
+            InteractiveTutorial = InteractiveTutorialSurface.NotAttempted()
         };
     }
 
@@ -274,8 +277,37 @@ internal sealed class LearningSurfaceStatus
             Status = LearningSurfaceStatusValues.Unavailable,
             Tutorial = LearningTutorialSurface.Unavailable(),
             HighlightTargets = LearningHighlightTargetsSurface.Unavailable(),
-            AvailableTools = LearningAvailableToolsSurface.AttemptedUnavailable()
+            AvailableTools = LearningAvailableToolsSurface.AttemptedUnavailable(),
+            InteractiveTutorial = InteractiveTutorialSurface.AttemptedUnavailable()
         };
+    }
+}
+
+internal sealed class InteractiveTutorialSurface
+{
+    public bool Available;
+    public bool Visible;
+    public string DialogType;
+    public string TutorialKind;
+    public string PhaseId;
+    public int? PhaseIndex;
+    public string InstructionLazyText;
+    public string InstructionText;
+    public string InstructionTextPlain;
+    public string InstructionTextKey;
+    public string ExpectedInteraction;
+    public string ExpectedControl;
+    public string Tool;
+    public string SourceSignal;
+
+    public static InteractiveTutorialSurface NotAttempted()
+    {
+        return new InteractiveTutorialSurface { Available = false, Visible = false };
+    }
+
+    public static InteractiveTutorialSurface AttemptedUnavailable()
+    {
+        return new InteractiveTutorialSurface { Available = true, Visible = false };
     }
 }
 

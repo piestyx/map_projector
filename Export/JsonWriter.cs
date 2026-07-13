@@ -171,6 +171,8 @@ internal static class HeartbeatJson
             learningSurface.HighlightTargets ?? LearningHighlightTargetsSurface.Unavailable();
         LearningAvailableToolsSurface availableTools =
             learningSurface.AvailableTools ?? LearningAvailableToolsSurface.NotAttempted();
+        InteractiveTutorialSurface interactiveTutorial =
+            learningSurface.InteractiveTutorial ?? InteractiveTutorialSurface.NotAttempted();
 
         json.AppendLine("  \"learning_surface\": {");
         AppendJsonBoolProperty(json, "attempted", learningSurface.Attempted, trailingComma: true);
@@ -201,8 +203,32 @@ internal static class HeartbeatJson
         AppendJsonBoolProperty(json, "      ", "attempted", availableTools.Attempted, trailingComma: true);
         AppendJsonBoolProperty(json, "      ", "available", availableTools.Available, trailingComma: true);
         AppendToolItemsProperty(json, availableTools.Items, trailingComma: false);
-        json.AppendLine("    }");
+        json.AppendLine("    },");
+
+        AppendInteractiveTutorial(json, interactiveTutorial);
         json.Append("  }");
+    }
+
+    private static void AppendInteractiveTutorial(
+        StringBuilder json,
+        InteractiveTutorialSurface tutorial)
+    {
+        json.AppendLine("    \"interactive_tutorial\": {");
+        AppendJsonBoolProperty(json, "      ", "available", tutorial.Available, trailingComma: true);
+        AppendJsonBoolProperty(json, "      ", "visible", tutorial.Visible, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "dialog_type", tutorial.DialogType, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "tutorial_kind", tutorial.TutorialKind, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "phase_id", tutorial.PhaseId, trailingComma: true);
+        AppendNullableIntProperty(json, "      ", "phase_index", tutorial.PhaseIndex, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "instruction_lazy_text", tutorial.InstructionLazyText, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "instruction_text", tutorial.InstructionText, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "instruction_text_plain", tutorial.InstructionTextPlain, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "instruction_text_key", tutorial.InstructionTextKey, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "expected_interaction", tutorial.ExpectedInteraction, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "expected_control", tutorial.ExpectedControl, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "tool", tutorial.Tool, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "source_signal", tutorial.SourceSignal, trailingComma: false);
+        json.AppendLine("    }");
     }
 
     private static void AppendPlacedBuildings(StringBuilder json, PlacedBuildingsSurface placedBuildings)
