@@ -41,18 +41,10 @@ public partial class Main
         if (pressed && !PlacementInvestigationTriggerLatched)
         {
             PlacementInvestigationTriggerLatched = true;
-            if (!PlacementInvestigationCompleted)
-            {
-                PlacementInvestigationCompleted = true;
-                SemanticPlacementValidationContext context = CreateSemanticPlacementValidationContext();
-                RunPlacementCallPathInvestigation(context);
-                RunSemanticPlacementValidation(context);
-            }
-            else
-            {
-                Logger.Warning?.Log(
-                    "map_projector placement call-path investigation already ran; reload the mod to repeat");
-            }
+            SemanticPlacementValidationContext context = CreateSemanticPlacementValidationContext();
+            RunPlacementCallPathInvestigation(context);
+            RunSemanticPlacementValidation(context);
+            RunOrientationAnalysis(context);
         }
 
         if (keyboard == null || !keyboard.f12Key.isPressed)
@@ -72,7 +64,7 @@ public partial class Main
             RecordedAtUtc = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
             GameVersion = Application.version,
             ModVersion = "0.0.1",
-            StateSchemaVersion = "1.5",
+            StateSchemaVersion = "1.6",
             Trigger = "developer_key_f12",
             ThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId,
             ThreadContext = "ShapezShifter.Flow.GameFlowExtensions.OnTick -> ITickRewirer.Tick",

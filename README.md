@@ -57,9 +57,8 @@ Current schema versions:
 
 This mod observes. It does not play.
 
-- No command ingestion.
-- No keyboard or mouse gameplay control. F12 only triggers read-only diagnostics.
-- No building placement.
+- No keyboard or mouse gameplay control. F12 only triggers non-mutating diagnostics.
+- No placement is performed by the F12 call-path, semantic-validation or orientation probes.
 - No deletion.
 - No save mutation.
 - No planner or solver logic.
@@ -85,6 +84,9 @@ Files:
 - `events.jsonl`
 - `placement_call_path.jsonl` (created only after the developer presses F12)
 - `semantic_placement_validation.jsonl` (created by the same F12 investigation)
+- `orientation_analysis.json` (atomically replaced by every F12 investigation)
+- `orientation_analysis.latest_full.json` (last verified same-instance full orientation proof)
+- `orientation_analysis.latest_full_reference.json` (digest-linked target/output projection)
 
 On Linux, the current persistent root is usually:
 
@@ -142,10 +144,12 @@ tail -n 1 "$ROOT/placement_call_path.jsonl" | jq .
 
 tail -n 1 "$ROOT/semantic_placement_validation.jsonl" | jq .
 
+jq . "$ROOT/orientation_analysis.json"
+
 grep -iE "map_projector|mapproj|heartbeat|exception|error" "$SPZ2_PERSISTENT/Player.log"
 ```
 
-The F12 investigation must be run during the Mini-Miner placement tutorial step. It captures
+The full F12 investigation must be run during the Mini-Miner placement tutorial step. It captures
 pre/post tutorial, highlight and building-state references, and reports whether those bounded
 surfaces remained gameplay-equivalent. It does not validate or execute placement.
 
@@ -155,9 +159,20 @@ with an unconfirmed semantic coordinate. It never creates or schedules a player 
 Candidate identity is validated through the resolved extractor definition group; the observed
 concrete processor output is `ExtractorDefaultInternalVariant`.
 
+The orientation-analysis record runs after that validation through the same F12 operation. It
+evaluates `NoRotate`, `RotateCW`, `Rotate180` and `RotateCCW` independently at the same first
+highlighted coordinate. Each value starts a fresh native placer lifecycle and is applied before the
+line input creates the pivots consumed by the processor. Candidate footprints and output direction
+come from native connector data. Occupancy and island building-surface membership come from the
+live map; general routing availability remains unknown. An eight-tile cardinal sample is exported
+without a usable-space score. After tutorial transition, F12 writes a fresh geometry-only record
+for the target from the latest verified full analysis, reading current footprint and output-tile
+occupancy without starting the placement lifecycle. The analysis does not rank or select an
+orientation.
+
 Expected current gameplay indicators:
 
-- `state.json.schema_version = "1.5"`
+- `state.json.schema_version = "1.6"`
 - `save_loaded = true` during gameplay
 - the Mini-Miner tutorial step exports progress such as `0/4`, `1/4`, and so on
 - highlight target geometry may show cells around `x -49..-46, y 5` in the current tutorial save

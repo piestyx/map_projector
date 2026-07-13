@@ -29,6 +29,10 @@
         </None>
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Remove="tests/**/*.cs" />
+    </ItemGroup>
+
     
     <ItemGroup>
         <Publicize Include="Game.Core.Rendering.dll" />

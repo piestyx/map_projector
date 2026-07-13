@@ -85,12 +85,14 @@ public partial class Main : IMod
     private readonly string EventLogPath;
     private readonly string PlacementDiagnosticsPath;
     private readonly string SemanticPlacementValidationPath;
+    private readonly string OrientationAnalysisPath;
+    private readonly string LatestFullOrientationAnalysisPath;
+    private readonly string LatestFullOrientationAnalysisReferencePath;
     private readonly string CommandBridgePath;
     private RewirerHandle TickHandle;
     private bool TickHandleRegistered;
     private bool Disposed;
     private bool PlacementInvestigationTriggerLatched;
-    private bool PlacementInvestigationCompleted;
     private bool FirstSuccessfulWriteLogged;
     private bool FirstProbeSuccessLogged;
     private bool FirstProbeFailureLogged;
@@ -142,6 +144,13 @@ public partial class Main : IMod
         SemanticPlacementValidationPath = ResolveSiblingExportPath(
             ExportPath,
             "semantic_placement_validation.jsonl");
+        OrientationAnalysisPath = ResolveSiblingExportPath(ExportPath, "orientation_analysis.json");
+        LatestFullOrientationAnalysisPath = ResolveSiblingExportPath(
+            ExportPath,
+            "orientation_analysis.latest_full.json");
+        LatestFullOrientationAnalysisReferencePath = ResolveSiblingExportPath(
+            ExportPath,
+            "orientation_analysis.latest_full_reference.json");
         CommandBridgePath = ResolveSiblingExportPath(ExportPath, "command_bridge");
         Logger.Info?.Log($"map_projector heartbeat export path: {ExportPath}");
         RegisterHeartbeatTick();

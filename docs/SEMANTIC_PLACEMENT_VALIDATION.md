@@ -6,8 +6,9 @@ The WP15 experiment asks the game to validate one explicit highlighted Mini-Mine
 registered native placement processors. It does not confirm placement, construct a player action,
 schedule work, or modify the map.
 
-One F12 press per mod load runs both the focused call-path inspection and this semantic experiment.
-The semantic result is appended to:
+Each distinct F12 press runs the focused call-path inspection, this one-rotation semantic
+experiment and the separate all-orientation analysis described in `ORIENTATION_SEMANTICS.md`. The
+semantic result is appended to:
 
 `<persistent root>/orielle/shapez2/map_projector/semantic_placement_validation.jsonl`
 
@@ -34,6 +35,10 @@ runtime chain and constrains it to one tile by giving start and end the same coo
 
 The runner-created input receives the selected `GlobalTileCoordinate`, `GridRotation.NoRotate`,
 `IsFlipped=false`, `UseForce=false`, `Confirmed=false` and `Cancelled=false`.
+
+`PreferredRotation` is assigned before `UpdateDraggedPosition()` creates the line pivots. Native IL
+inspection confirms that `LineEntityProcessor` consumes `StartPivot.Direction`; changing the
+preference after pivot creation does not rotate the candidate.
 
 The expected building identity is the `IBuildingDefinitionGroup` recovered from the registered
 placer's representing definition. Candidate acceptance is based on membership in that group, not a
@@ -116,7 +121,7 @@ surface snapshot. They therefore cannot disagree about the tutorial step within 
 4. Preserve the current `state.json` and note the placed-building count.
 5. Press F12 once.
 6. Preserve the newest lines from `placement_call_path.jsonl` and
-   `semantic_placement_validation.jsonl`.
+   `semantic_placement_validation.jsonl`, and preserve `orientation_analysis.json`.
 7. Inspect `Player.log` for `map_projector`, exception, error and mutation-guard messages.
 8. Preserve the post-trigger `state.json` and compare tutorial progress, highlighted cells and
    placed buildings with the pre-state.

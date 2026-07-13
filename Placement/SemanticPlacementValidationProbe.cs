@@ -382,7 +382,7 @@ public partial class Main
             RecordedAtUtc = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
             GameVersion = Application.version,
             ModVersion = "0.0.1",
-            StateSchemaVersion = "1.5",
+            StateSchemaVersion = "1.6",
             ExportTick = ExportTick,
             ThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId,
             ThreadContext = "ShapezShifter.Flow.GameFlowExtensions.OnTick -> ITickRewirer.Tick",
@@ -553,6 +553,14 @@ public partial class Main
 
     private static void PopulateSemanticPlacementInput(object input, GlobalTileCoordinate coordinate)
     {
+        PopulateSemanticPlacementInput(input, coordinate, GridRotation.NoRotate);
+    }
+
+    private static void PopulateSemanticPlacementInput(
+        object input,
+        GlobalTileCoordinate coordinate,
+        GridRotation rotation)
+    {
         MethodInfo updatePosition = input.GetType().GetMethod(
             "UpdateDraggedPosition",
             BindingFlags.Public | BindingFlags.Instance,
@@ -564,12 +572,12 @@ public partial class Main
             throw new MissingMethodException(input.GetType().FullName, "UpdateDraggedPosition");
         }
 
-        updatePosition.Invoke(input, new object[] { coordinate });
-        SetPropertyRequired(input, "PreferredRotation", GridRotation.NoRotate);
+        SetPropertyRequired(input, "PreferredRotation", rotation);
         SetBoolPropertyRequired(input, "IsFlipped", false);
         SetBoolPropertyRequired(input, "UseForce", false);
         SetBoolPropertyRequired(input, "Confirmed", false);
         SetBoolPropertyRequired(input, "Cancelled", false);
+        updatePosition.Invoke(input, new object[] { coordinate });
         SetBoolPropertyRequired(input, "StartedPlacement", true);
     }
 

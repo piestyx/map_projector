@@ -3,13 +3,16 @@
 ## Status
 
 Placement execution feasibility remains unresolved. `map_projector` can inspect the placement
-context and candidate engine call path. WP15 adds a separate non-mutating semantic validation
-experiment described in `SEMANTIC_PLACEMENT_VALIDATION.md`; neither probe creates or schedules a
-player action.
+context and candidate engine call path. The same F12 operation runs the non-mutating semantic
+validation described in `SEMANTIC_PLACEMENT_VALIDATION.md` and the all-orientation analysis in
+`ORIENTATION_SEMANTICS.md`; none of these probes creates or schedules a player action.
 
-The developer-only F12 investigation is read-only. It may be triggered once per mod load while
-the current tutorial step is `tutorial.TSExtractorBelts_2_PlaceExtractors`. Diagnostics are
-appended to:
+The developer-only F12 investigation is read-only. Each distinct F12 press triggers one bounded
+capture. Complete semantic and orientation processing requires
+`tutorial.TSExtractorBelts_2_PlaceExtractors`; after tutorial transition the orientation path may
+emit only a geometry capture for the target in the latest verified same-instance full orientation
+record. That mode reads current map occupancy without starting placement.
+Diagnostics are appended to:
 
 `<persistent root>/orielle/shapez2/map_projector/placement_call_path.jsonl`
 
