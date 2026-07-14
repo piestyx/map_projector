@@ -62,6 +62,11 @@ public partial class Main
             ProcessNativeDeletionCommand(path, outbox, archive, ledgerDirectory);
             return;
         }
+        if (string.Equals(commandType, NativeGuidedBeltCommandType, StringComparison.Ordinal))
+        {
+            ProcessNativeGuidedBeltRouteCommand(path, outbox, archive, ledgerDirectory);
+            return;
+        }
         ProcessNativePlacementCommand(path, outbox, archive, ledgerDirectory);
     }
 
@@ -336,11 +341,18 @@ public partial class Main
             string correlationId;
             try
             {
-                if (string.Equals(ReadNativeCommandType(files[i]), NativeDeletionCommandType, StringComparison.Ordinal))
+                string commandType = ReadNativeCommandType(files[i]);
+                if (string.Equals(commandType, NativeDeletionCommandType, StringComparison.Ordinal))
                 {
                     NativeDeletionCommand deletion = ReadNativeDeletionCommand(files[i]);
                     commandId = deletion.CommandId;
                     correlationId = deletion.CorrelationId;
+                }
+                else if (string.Equals(commandType, NativeGuidedBeltCommandType, StringComparison.Ordinal))
+                {
+                    NativeGuidedBeltRouteCommand route = ReadNativeGuidedBeltRouteCommand(files[i]);
+                    commandId = route.CommandId;
+                    correlationId = route.CorrelationId;
                 }
                 else
                 {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Core.Coordinates;
 
 namespace mapproj;
 
@@ -239,6 +240,7 @@ internal sealed class LearningSurfaceStatus
     public LearningHighlightTargetsSurface HighlightTargets;
     public LearningAvailableToolsSurface AvailableTools;
     public InteractiveTutorialSurface InteractiveTutorial;
+    public GuidedBeltRouteSurface GuidedBeltRoute;
 
     public static LearningSurfaceStatus NotAttemptedStatus()
     {
@@ -251,6 +253,7 @@ internal sealed class LearningSurfaceStatus
             HighlightTargets = LearningHighlightTargetsSurface.Unavailable(),
             AvailableTools = LearningAvailableToolsSurface.NotAttempted(),
             InteractiveTutorial = InteractiveTutorialSurface.NotAttempted()
+            ,GuidedBeltRoute = GuidedBeltRouteSurface.NotAttempted()
         };
     }
 
@@ -265,6 +268,7 @@ internal sealed class LearningSurfaceStatus
             HighlightTargets = LearningHighlightTargetsSurface.Unavailable(),
             AvailableTools = LearningAvailableToolsSurface.NotAttempted(),
             InteractiveTutorial = InteractiveTutorialSurface.NotAttempted()
+            ,GuidedBeltRoute = GuidedBeltRouteSurface.NotAttempted()
         };
     }
 
@@ -279,8 +283,58 @@ internal sealed class LearningSurfaceStatus
             HighlightTargets = LearningHighlightTargetsSurface.Unavailable(),
             AvailableTools = LearningAvailableToolsSurface.AttemptedUnavailable(),
             InteractiveTutorial = InteractiveTutorialSurface.AttemptedUnavailable()
+            ,GuidedBeltRoute = GuidedBeltRouteSurface.AttemptedUnavailable()
         };
     }
+}
+
+internal sealed class GuidedBeltRouteSurface
+{
+    public bool Available;
+    public string TutorialStepId;
+    public string PlacementInitiatorId;
+    public string BeltDefinitionId;
+    public string CoordinateSpace;
+    public IReadOnlyList<HighlightTargetCell> Points;
+    public IReadOnlyList<HighlightTargetCell> Anchors;
+    public IReadOnlyList<GuidedBeltExpectedBuilding> ExpectedBuildings;
+    public TileDirection? NativeStartInputDirection;
+    public TileDirection? NativeEndOutputDirection;
+    public bool Complete;
+    public string SourceSignal;
+    public string Limitation;
+
+    public static GuidedBeltRouteSurface NotAttempted()
+    {
+        return new GuidedBeltRouteSurface
+        {
+            Available = false,
+            Points = new List<HighlightTargetCell>(),
+            Anchors = new List<HighlightTargetCell>(),
+            ExpectedBuildings = new List<GuidedBeltExpectedBuilding>()
+        };
+    }
+
+    public static GuidedBeltRouteSurface AttemptedUnavailable()
+    {
+        return new GuidedBeltRouteSurface
+        {
+            Available = false,
+            Points = new List<HighlightTargetCell>(),
+            Anchors = new List<HighlightTargetCell>(),
+            ExpectedBuildings = new List<GuidedBeltExpectedBuilding>(),
+            Limitation = "native_highlighted_route_unavailable"
+        };
+    }
+}
+
+internal sealed class GuidedBeltExpectedBuilding
+{
+    public string DefinitionId;
+    public HighlightTargetCell Coordinate;
+    public string Rotation;
+    public TileDirection? NativeInputDirection;
+    public TileDirection? NativeOutputDirection;
 }
 
 internal sealed class InteractiveTutorialSurface

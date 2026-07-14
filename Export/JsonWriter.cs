@@ -206,6 +206,8 @@ internal static class HeartbeatJson
         json.AppendLine("    },");
 
         AppendInteractiveTutorial(json, interactiveTutorial);
+        json.AppendLine(",");
+        AppendGuidedBeltRoute(json, learningSurface.GuidedBeltRoute ?? GuidedBeltRouteSurface.NotAttempted());
         json.Append("  }");
     }
 
@@ -229,6 +231,102 @@ internal static class HeartbeatJson
         AppendNullableStringProperty(json, "      ", "tool", tutorial.Tool, trailingComma: true);
         AppendNullableStringProperty(json, "      ", "source_signal", tutorial.SourceSignal, trailingComma: false);
         json.AppendLine("    }");
+    }
+
+    private static void AppendGuidedBeltRoute(StringBuilder json, GuidedBeltRouteSurface route)
+    {
+        json.AppendLine("    \"guided_belt_route\": {");
+        AppendJsonBoolProperty(json, "      ", "available", route.Available, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "tutorial_step_id", route.TutorialStepId, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "placement_initiator_id", route.PlacementInitiatorId, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "belt_definition_id", route.BeltDefinitionId, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "coordinate_space", route.CoordinateSpace, trailingComma: true);
+        AppendGuidedRouteCells(json, "      ", "points", route.Points, trailingComma: true);
+        AppendGuidedRouteCells(json, "      ", "anchors", route.Anchors, trailingComma: true);
+        AppendGuidedRouteExpectedBuildings(
+            json,
+            "      ",
+            "expected_buildings",
+            route.ExpectedBuildings,
+            trailingComma: true);
+        AppendJsonBoolProperty(json, "      ", "complete", route.Complete, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "source_signal", route.SourceSignal, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "limitation", route.Limitation, trailingComma: false);
+        json.AppendLine("    }");
+    }
+
+    private static void AppendGuidedRouteExpectedBuildings(
+        StringBuilder json,
+        string indent,
+        string name,
+        IReadOnlyList<GuidedBeltExpectedBuilding> buildings,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        json.AppendLine("[");
+        int count = buildings == null ? 0 : buildings.Count;
+        for (int i = 0; i < count; i++)
+        {
+            GuidedBeltExpectedBuilding building = buildings[i];
+            json.Append(indent);
+            json.AppendLine("  {");
+            AppendNullableStringProperty(
+                json,
+                indent + "    ",
+                "definition_id",
+                building?.DefinitionId,
+                trailingComma: true);
+            AppendJsonIntProperty(json, indent + "    ", "x", building?.Coordinate?.X ?? 0, trailingComma: true);
+            AppendJsonIntProperty(json, indent + "    ", "y", building?.Coordinate?.Y ?? 0, trailingComma: true);
+            AppendJsonIntProperty(json, indent + "    ", "z", building?.Coordinate?.Z ?? 0, trailingComma: true);
+            AppendNullableStringProperty(
+                json,
+                indent + "    ",
+                "rotation",
+                building?.Rotation,
+                trailingComma: false);
+            json.Append(indent);
+            json.Append("  }");
+            if (i < count - 1) json.Append(",");
+            json.AppendLine();
+        }
+        json.Append(indent);
+        json.Append("]");
+        if (trailingComma) json.Append(",");
+        json.AppendLine();
+    }
+
+    private static void AppendGuidedRouteCells(
+        StringBuilder json,
+        string indent,
+        string name,
+        IReadOnlyList<HighlightTargetCell> cells,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        json.AppendLine("[");
+        int count = cells == null ? 0 : cells.Count;
+        for (int i = 0; i < count; i++)
+        {
+            HighlightTargetCell cell = cells[i];
+            json.Append(indent);
+            json.AppendLine("  {");
+            AppendJsonIntProperty(json, indent + "    ", "x", cell.X, trailingComma: true);
+            AppendJsonIntProperty(json, indent + "    ", "y", cell.Y, trailingComma: true);
+            AppendJsonIntProperty(json, indent + "    ", "z", cell.Z ?? 0, trailingComma: false);
+            json.Append(indent);
+            json.Append("  }");
+            if (i < count - 1) json.Append(",");
+            json.AppendLine();
+        }
+        json.Append(indent);
+        json.Append("]");
+        if (trailingComma) json.Append(",");
+        json.AppendLine();
     }
 
     private static void AppendPlacedBuildings(StringBuilder json, PlacedBuildingsSurface placedBuildings)
