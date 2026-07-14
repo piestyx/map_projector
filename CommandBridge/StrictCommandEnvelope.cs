@@ -91,13 +91,17 @@ internal static class StrictCommandEnvelope
                           command.CommandType == "place_mini_miner_v1";
         bool versionTwo = command.SchemaVersion == "orielle.shapez2.command.2" &&
                           command.CommandType == "place_mini_miner_v2";
+        bool halfDestroyer = command.SchemaVersion == "orielle.shapez2.half_destroyer_command.1" &&
+                            command.CommandType == "place_half_destroyer_v1";
         bool supportedOrientation = command.Orientation == "NoRotate" ||
                                     command.Orientation == "RotateCW" ||
                                     command.Orientation == "Rotate180" ||
                                     command.Orientation == "RotateCCW";
-        if ((!versionOne && !versionTwo) || !supportedOrientation ||
+        if ((!versionOne && !versionTwo && !halfDestroyer) || !supportedOrientation ||
             (versionOne && command.Orientation != "NoRotate") ||
-            command.PlacementInitiatorId != "ExtractorPlacementInitiator")
+            (halfDestroyer
+                ? command.PlacementInitiatorId != "HalfDestroyerPlacementInitiator"
+                : command.PlacementInitiatorId != "ExtractorPlacementInitiator"))
             throw new FormatException("unsupported command version or shape");
         if (!DateTime.TryParseExact(command.IssuedAt, "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _)
             || !DateTime.TryParseExact(command.ExpiresAt, "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _))
@@ -168,7 +172,7 @@ internal static class StrictCommandEnvelope
             ",\"expires_at\":" + Quote(command.ExpiresAt) +
             ",\"issued_at\":" + Quote(command.IssuedAt) +
             ",\"orientation\":" + Quote(command.Orientation) +
-            ",\"placement_initiator_id\":\"ExtractorPlacementInitiator\",\"schema_version\":" + Quote(command.SchemaVersion) +
+            ",\"placement_initiator_id\":" + Quote(command.PlacementInitiatorId) + ",\"schema_version\":" + Quote(command.SchemaVersion) +
             ",\"session_identity\":" + Quote(command.SessionIdentity) +
             ",\"source_action_id\":" + Quote(command.SourceActionId) +
             ",\"source_proposal_id\":" + Quote(command.SourceProposalId) + "}";

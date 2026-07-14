@@ -424,7 +424,39 @@ public partial class Main
             selected.Add(candidates[0]);
         }
 
+        // Some tutorial vocabulary deliberately differs from the concrete building
+        // vocabulary: the Half Destroyer initiator creates CutterHalf variants.  A
+        // one-placer tutorial can nevertheless own several exact pending-building
+        // entries.  Bind that sequence only when all entries describe the same
+        // concrete definition family; do not use this fallback for mixed routes.
+        if (selected.Count == 0 && targetCount == 1 &&
+            CandidatesHaveOneDefinitionFamily(candidates))
+        {
+            associatedBySingleTargetInference = true;
+            selected.AddRange(candidates);
+        }
+
         return selected;
+    }
+
+    private static bool CandidatesHaveOneDefinitionFamily(
+        IReadOnlyList<HighlightGeometryCandidate> candidates)
+    {
+        if (candidates == null || candidates.Count < 2)
+        {
+            return false;
+        }
+
+        HighlightGeometryCandidate first = candidates[0];
+        for (int i = 1; i < candidates.Count; i++)
+        {
+            if (!DoHighlightKeySignalsOverlap(first?.KeySignals, candidates[i]?.KeySignals))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool DoesGeometryCandidateMatchTarget(

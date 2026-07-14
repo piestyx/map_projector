@@ -469,6 +469,27 @@ public partial class Main
         return result;
     }
 
+    private static List<PlacementDiagnosticCell> BuildPlacementDiagnosticCellsForInitiator(
+        LearningSurfaceStatus learning, string initiatorId)
+    {
+        IReadOnlyList<PlacementDiagnosticCell> cells = BuildPlacementDiagnosticCells(learning);
+        List<PlacementDiagnosticCell> result = new List<PlacementDiagnosticCell>();
+        for (int i = 0; i < cells.Count; i++)
+            if (cells[i] != null && string.Equals(cells[i].TargetKey, initiatorId, StringComparison.Ordinal))
+                result.Add(cells[i]);
+        return result;
+    }
+
+    private static LearningToolItem FindPlacementTool(LearningSurfaceStatus learning, string initiatorId)
+    {
+        IReadOnlyList<LearningToolItem> tools = learning?.AvailableTools?.Items;
+        if (tools == null) return null;
+        for (int i = 0; i < tools.Count; i++)
+            if (tools[i] != null && string.Equals(tools[i].PlacementInitiatorId, initiatorId, StringComparison.Ordinal))
+                return tools[i];
+        return null;
+    }
+
     private static bool IsExpectedModularOverlappingPlacer(IEntityPlacer placer)
     {
         string typeName = placer?.GetType().FullName ?? string.Empty;

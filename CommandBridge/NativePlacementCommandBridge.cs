@@ -23,6 +23,10 @@ public partial class Main
     private const string NativeCommandType = "place_mini_miner_v1";
     private const string NativeCommandSchemaV2 = "orielle.shapez2.command.2";
     private const string NativeCommandTypeV2 = "place_mini_miner_v2";
+    private const string NativeHalfDestroyerCommandSchema = "orielle.shapez2.half_destroyer_command.1";
+    private const string NativeHalfDestroyerCommandType = "place_half_destroyer_v1";
+    private const string ExpectedHalfDestroyerTutorialStep = "tutorial.TSHalfDestroyers_1_PlaceHalfDestroyers";
+    private const string ExpectedHalfDestroyerPlacementInitiator = "HalfDestroyerPlacementInitiator";
     private readonly HashSet<string> DisposedNativeCommandIds = new HashSet<string>(StringComparer.Ordinal);
 
     private void TryProcessNativePlacementCommand()
@@ -184,9 +188,10 @@ public partial class Main
         string ledgerDirectory)
     {
         result.ReceivedAtUtc = command.IssuedAt;
+        bool halfDestroyer = command.SchemaVersion == NativeHalfDestroyerCommandSchema && command.CommandType == NativeHalfDestroyerCommandType;
         bool versionOne = command.SchemaVersion == NativeCommandSchema && command.CommandType == NativeCommandType;
         bool versionTwo = command.SchemaVersion == NativeCommandSchemaV2 && command.CommandType == NativeCommandTypeV2;
-        if ((!versionOne && !versionTwo) || !TryParseNativeOrientation(command.Orientation, out GridRotation requestedRotation) ||
+        if ((!versionOne && !versionTwo && !halfDestroyer) || !TryParseNativeOrientation(command.Orientation, out GridRotation requestedRotation) ||
             (versionOne && requestedRotation != GridRotation.NoRotate) || string.IsNullOrWhiteSpace(command.AuthorityDecisionId) ||
             string.IsNullOrWhiteSpace(command.AuthorityPolicyVersion))
         { Reject(result, "malformed_command"); return; }
@@ -213,20 +218,24 @@ public partial class Main
         if (!string.Equals(currentRevision, command.ExpectedStateRevision, StringComparison.Ordinal)) { Reject(result, "revision_mismatch"); return; }
         result.CurrentRevision = currentRevision;
         ledger.GameInstanceId = runtime.GameInstanceId;
-        if (!string.Equals(learning?.Tutorial?.StepId, ExpectedMiniMinerTutorialStep, StringComparison.Ordinal)) { Reject(result, "tutorial_mismatch"); return; }
+        string expectedTutorial = halfDestroyer ? ExpectedHalfDestroyerTutorialStep : ExpectedMiniMinerTutorialStep;
+        string expectedInitiator = halfDestroyer ? ExpectedHalfDestroyerPlacementInitiator : ExpectedMiniMinerPlacementInitiator;
+        if (!string.Equals(learning?.Tutorial?.StepId, expectedTutorial, StringComparison.Ordinal)) { Reject(result, "tutorial_mismatch"); return; }
 
-        List<PlacementDiagnosticCell> highlighted = BuildMiniMinerDiagnosticCells(learning);
+        List<PlacementDiagnosticCell> highlighted = BuildPlacementDiagnosticCellsForInitiator(learning, expectedInitiator);
         highlighted.Sort(CompareSemanticTargets);
         PlacementDiagnosticCell target = highlighted.Find(item => item.X == command.X && item.Y == command.Y && item.Z == command.Z);
         if (target == null) { Reject(result, "target_not_highlighted"); return; }
-        LearningToolItem tool = FindMiniMinerTool(learning);
-        object initiatorObject = TryResolvePlacementInitiator(TryGetPlacementInitiatorRegistry(TryGetPlayerInteractionOrchestrator()), ExpectedMiniMinerPlacementInitiator);
+        LearningToolItem tool = FindPlacementTool(learning, expectedInitiator);
+        object initiatorObject = TryResolvePlacementInitiator(TryGetPlacementInitiatorRegistry(TryGetPlayerInteractionOrchestrator()), expectedInitiator);
         if (!(initiatorObject is IPlacementInitiator initiator) || tool == null || !initiator.CanStartPlacement() || initiator.IsPlacing)
         { Reject(result, "initiator_unavailable"); return; }
         object placerObject = TryGetFieldValueRecursive(initiatorObject, "Placer") ?? TryGetPropertyValue(initiatorObject, "Placer");
         object runnerObject = TryGetFieldValueRecursive(initiatorObject, "PlacementRunner") ?? TryGetPropertyValue(initiatorObject, "PlacementRunner");
-        if (!(placerObject is IEntityPlacer placer) || !(runnerObject is IEntityPlacementRunner runner) || !IsExpectedModularOverlappingPlacer(placer))
-        { Reject(result, "candidate_mismatch"); return; }
+        if (!(placerObject is IEntityPlacer placer) || !(runnerObject is IEntityPlacementRunner runner))
+        { Reject(result, "placer_or_runner_unavailable"); result.Diagnostic = "placer=" + TypeName(placerObject) + ";runner=" + TypeName(runnerObject); return; }
+        if (!IsExpectedModularOverlappingPlacer(placer))
+        { Reject(result, "native_placer_type_mismatch"); result.Diagnostic = "placer=" + TypeName(placer) + ";data=" + TypeName(placer.PlacementDataType); return; }
         if (!TryGetBoolProperty(runnerObject, "HasActivePlacer", out bool active) || active) { Reject(result, "runner_busy"); return; }
         if (!TryResolveExpectedExtractorDefinitionGroup(placer, out IBuildingDefinitionGroup group, out _)) { Reject(result, "initiator_unavailable"); return; }
 
@@ -236,9 +245,9 @@ public partial class Main
         {
             runner.StartPlacement(placer, false, requestedRotation); started = true;
             if (!runner.TryGetCurrentPlacer(out IEntityPlacer current, out data) || !ReferenceEquals(current, placer) || !(data is OverlappingPlacementData))
-            { Reject(result, "candidate_mismatch"); return; }
+            { Reject(result, "placement_data_mismatch"); result.Diagnostic = "active=" + TypeName(current) + ";data=" + TypeName(data); return; }
             object input = ExtractPlacementInput(placer.PlacementInput);
-            if (!IsExpectedExtractorPlacementInput(input)) { Reject(result, "candidate_mismatch"); return; }
+            if (!IsExpectedExtractorPlacementInput(input)) { Reject(result, "native_input_type_mismatch"); result.Diagnostic = "input=" + TypeName(input); return; }
             GlobalTileCoordinate coordinate = new GlobalTileCoordinate(command.X, command.Y, checked((short)command.Z));
             PopulateSemanticPlacementInput(input, coordinate, requestedRotation);
             object errorsObject = TryGetFieldValueRecursive(runnerObject, "PlacementErrors");
@@ -253,9 +262,9 @@ public partial class Main
                 context.BeforeBuildings,
                 highlighted);
             semantic.SelectedTarget = target;
-            semantic.PlacementInitiatorId = ExpectedMiniMinerPlacementInitiator;
+            semantic.PlacementInitiatorId = expectedInitiator;
             semantic.InitiatorType = initiatorObject.GetType().FullName;
-            semantic.PlacementInitiatorId = ExpectedMiniMinerPlacementInitiator;
+            semantic.PlacementInitiatorId = expectedInitiator;
             semantic.PlacerType = placer.GetType().FullName;
             semantic.PlacementDataType = data.GetType().FullName;
             semantic.PlacementInputType = input.GetType().FullName;
