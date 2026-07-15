@@ -26,6 +26,8 @@ public partial class Main
     private const string NativeHalfDestroyerCommandSchema = "orielle.shapez2.half_destroyer_command.1";
     private const string NativeHalfDestroyerCommandType = "place_half_destroyer_v1";
     private const string ExpectedHalfDestroyerTutorialStep = "tutorial.TSHalfDestroyers_1_PlaceHalfDestroyers";
+    private const string ExpectedHalfDestroyerAfterRotatorsTutorialStep =
+        "tutorial.TSHalfDestroyers_4_PlaceHalfDestroyersAfterRotators";
     private const string ExpectedHalfDestroyerPlacementInitiator = "HalfDestroyerPlacementInitiator";
     private const string NativeRotatorCommandSchema = "orielle.shapez2.rotator_command.1";
     private const string NativeRotatorCommandType = "place_rotator_v1";
@@ -241,7 +243,12 @@ public partial class Main
             expectedTutorial = ExpectedRotatorTutorialStep;
             expectedInitiator = ExpectedRotatorPlacementInitiator;
         }
-        if (!string.Equals(learning?.Tutorial?.StepId, expectedTutorial, StringComparison.Ordinal)) { Reject(result, "tutorial_mismatch"); return; }
+        bool tutorialMatches = string.Equals(learning?.Tutorial?.StepId, expectedTutorial, StringComparison.Ordinal) ||
+            (halfDestroyer && string.Equals(
+                learning?.Tutorial?.StepId,
+                ExpectedHalfDestroyerAfterRotatorsTutorialStep,
+                StringComparison.Ordinal));
+        if (!tutorialMatches) { Reject(result, "tutorial_mismatch"); return; }
 
         List<PlacementDiagnosticCell> highlighted = BuildPlacementDiagnosticCellsForInitiator(learning, expectedInitiator);
         highlighted.Sort(CompareSemanticTargets);
