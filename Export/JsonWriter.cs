@@ -219,6 +219,9 @@ internal static class HeartbeatJson
         AppendJsonBoolProperty(json, "      ", "available", tutorial.Available, trailingComma: true);
         AppendJsonBoolProperty(json, "      ", "visible", tutorial.Visible, trailingComma: true);
         AppendNullableStringProperty(json, "      ", "dialog_type", tutorial.DialogType, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "dialog_identity", tutorial.DialogIdentity, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "title_text", tutorial.TitleText, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "title_text_key", tutorial.TitleTextKey, trailingComma: true);
         AppendNullableStringProperty(json, "      ", "tutorial_kind", tutorial.TutorialKind, trailingComma: true);
         AppendNullableStringProperty(json, "      ", "phase_id", tutorial.PhaseId, trailingComma: true);
         AppendNullableIntProperty(json, "      ", "phase_index", tutorial.PhaseIndex, trailingComma: true);

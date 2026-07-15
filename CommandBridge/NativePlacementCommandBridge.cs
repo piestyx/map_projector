@@ -27,6 +27,11 @@ public partial class Main
     private const string NativeHalfDestroyerCommandType = "place_half_destroyer_v1";
     private const string ExpectedHalfDestroyerTutorialStep = "tutorial.TSHalfDestroyers_1_PlaceHalfDestroyers";
     private const string ExpectedHalfDestroyerPlacementInitiator = "HalfDestroyerPlacementInitiator";
+    private const string NativeRotatorCommandSchema = "orielle.shapez2.rotator_command.1";
+    private const string NativeRotatorCommandType = "place_rotator_v1";
+    private const string ExpectedRotatorTutorialStep =
+        "tutorial.TSHalfDestroyers_3_PlaceRotatorsAfterHalfDestroyers";
+    private const string ExpectedRotatorPlacementInitiator = "RotatorCwPlacementInitiator";
     private readonly HashSet<string> DisposedNativeCommandIds = new HashSet<string>(StringComparer.Ordinal);
 
     private void TryProcessNativePlacementCommand()
@@ -69,6 +74,11 @@ public partial class Main
         if (string.Equals(commandType, NativeGuidedBeltCommandType, StringComparison.Ordinal))
         {
             ProcessNativeGuidedBeltRouteCommand(path, outbox, archive, ledgerDirectory);
+            return;
+        }
+        if (string.Equals(commandType, NativeTutorialInfoCommandType, StringComparison.Ordinal))
+        {
+            ProcessNativeTutorialInfoCommand(path, outbox, archive, ledgerDirectory);
             return;
         }
         ProcessNativePlacementCommand(path, outbox, archive, ledgerDirectory);
@@ -189,9 +199,10 @@ public partial class Main
     {
         result.ReceivedAtUtc = command.IssuedAt;
         bool halfDestroyer = command.SchemaVersion == NativeHalfDestroyerCommandSchema && command.CommandType == NativeHalfDestroyerCommandType;
+        bool rotator = command.SchemaVersion == NativeRotatorCommandSchema && command.CommandType == NativeRotatorCommandType;
         bool versionOne = command.SchemaVersion == NativeCommandSchema && command.CommandType == NativeCommandType;
         bool versionTwo = command.SchemaVersion == NativeCommandSchemaV2 && command.CommandType == NativeCommandTypeV2;
-        if ((!versionOne && !versionTwo && !halfDestroyer) || !TryParseNativeOrientation(command.Orientation, out GridRotation requestedRotation) ||
+        if ((!versionOne && !versionTwo && !halfDestroyer && !rotator) || !TryParseNativeOrientation(command.Orientation, out GridRotation requestedRotation) ||
             (versionOne && requestedRotation != GridRotation.NoRotate) || string.IsNullOrWhiteSpace(command.AuthorityDecisionId) ||
             string.IsNullOrWhiteSpace(command.AuthorityPolicyVersion))
         { Reject(result, "malformed_command"); return; }
@@ -218,8 +229,18 @@ public partial class Main
         if (!string.Equals(currentRevision, command.ExpectedStateRevision, StringComparison.Ordinal)) { Reject(result, "revision_mismatch"); return; }
         result.CurrentRevision = currentRevision;
         ledger.GameInstanceId = runtime.GameInstanceId;
-        string expectedTutorial = halfDestroyer ? ExpectedHalfDestroyerTutorialStep : ExpectedMiniMinerTutorialStep;
-        string expectedInitiator = halfDestroyer ? ExpectedHalfDestroyerPlacementInitiator : ExpectedMiniMinerPlacementInitiator;
+        string expectedTutorial = ExpectedMiniMinerTutorialStep;
+        string expectedInitiator = ExpectedMiniMinerPlacementInitiator;
+        if (halfDestroyer)
+        {
+            expectedTutorial = ExpectedHalfDestroyerTutorialStep;
+            expectedInitiator = ExpectedHalfDestroyerPlacementInitiator;
+        }
+        else if (rotator)
+        {
+            expectedTutorial = ExpectedRotatorTutorialStep;
+            expectedInitiator = ExpectedRotatorPlacementInitiator;
+        }
         if (!string.Equals(learning?.Tutorial?.StepId, expectedTutorial, StringComparison.Ordinal)) { Reject(result, "tutorial_mismatch"); return; }
 
         List<PlacementDiagnosticCell> highlighted = BuildPlacementDiagnosticCellsForInitiator(learning, expectedInitiator);
@@ -247,7 +268,10 @@ public partial class Main
             if (!runner.TryGetCurrentPlacer(out IEntityPlacer current, out data) || !ReferenceEquals(current, placer) || !(data is OverlappingPlacementData))
             { Reject(result, "placement_data_mismatch"); result.Diagnostic = "active=" + TypeName(current) + ";data=" + TypeName(data); return; }
             object input = ExtractPlacementInput(placer.PlacementInput);
-            if (!IsExpectedExtractorPlacementInput(input)) { Reject(result, "native_input_type_mismatch"); result.Diagnostic = "input=" + TypeName(input); return; }
+            bool expectedInput = rotator
+                ? IsExpectedRotatorPlacementInput(input)
+                : IsExpectedExtractorPlacementInput(input);
+            if (!expectedInput) { Reject(result, "native_input_type_mismatch"); result.Diagnostic = "input=" + TypeName(input); return; }
             GlobalTileCoordinate coordinate = new GlobalTileCoordinate(command.X, command.Y, checked((short)command.Z));
             PopulateSemanticPlacementInput(input, coordinate, requestedRotation);
             object errorsObject = TryGetFieldValueRecursive(runnerObject, "PlacementErrors");
@@ -362,6 +386,12 @@ public partial class Main
                     NativeGuidedBeltRouteCommand route = ReadNativeGuidedBeltRouteCommand(files[i]);
                     commandId = route.CommandId;
                     correlationId = route.CorrelationId;
+                }
+                else if (string.Equals(commandType, NativeTutorialInfoCommandType, StringComparison.Ordinal))
+                {
+                    NativeTutorialInfoCommand tutorialInfo = ReadNativeTutorialInfoCommand(files[i]);
+                    commandId = tutorialInfo.CommandId;
+                    correlationId = tutorialInfo.CorrelationId;
                 }
                 else
                 {

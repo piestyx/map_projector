@@ -13,6 +13,18 @@ public partial class Main
         InteractiveTutorialSurface surface = InteractiveTutorialSurface.AttemptedUnavailable();
         try
         {
+            HUDDialogSimpleInfo infoDialog = FindVisibleSupportedSimpleInfoDialog(
+                out string dialogIdentity,
+                out string titleTextKey);
+            if (infoDialog != null)
+            {
+                return ProbeSupportedSimpleInfoDialog(
+                    infoDialog,
+                    dialogIdentity,
+                    titleTextKey,
+                    localizationResolver);
+            }
+
             HUDDialogBeltAnchorsTutorial dialog = FindVisibleBeltAnchorsDialog();
             if (dialog == null)
             {
@@ -59,6 +71,84 @@ public partial class Main
             AddDiagnosticError($"interactive_tutorial_failed:{ex.GetType().Name}");
             return surface;
         }
+    }
+
+    private InteractiveTutorialSurface ProbeSupportedSimpleInfoDialog(
+        HUDDialogSimpleInfo dialog,
+        string dialogIdentity,
+        string titleTextKey,
+        object localizationResolver)
+    {
+        InteractiveTutorialSurface surface = InteractiveTutorialSurface.AttemptedUnavailable();
+        surface.Visible = true;
+        surface.DialogType = nameof(HUDDialogSimpleInfo);
+        surface.DialogIdentity = dialogIdentity;
+        surface.TutorialKind = "tutorial_info";
+        surface.PhaseId = titleTextKey;
+        surface.TitleTextKey = titleTextKey;
+
+        object title = TryGetFieldValueRecursive(
+            TryGetFieldValueRecursive(dialog, "UIReferences"),
+            "UITitleText");
+        object titleText = TryGetFieldValueRecursive(title, "_Text");
+        if (TryResolveLocalizedText(titleText, localizationResolver, out string resolvedTitle))
+        {
+            surface.TitleText = NormalizeRichTextPlain(resolvedTitle, out _);
+        }
+
+        object description = TryGetFieldValueRecursive(dialog, "UIDescription");
+        object descriptionText = TryGetFieldValueRecursive(description, "_Text");
+        if (TryGetNonEmptyString(descriptionText, out string lazyText))
+        {
+            surface.InstructionLazyText = lazyText;
+            surface.InstructionTextKey = TryGetLazyTextKey(lazyText);
+        }
+        if (TryResolveLocalizedText(descriptionText, localizationResolver, out string resolvedText))
+        {
+            surface.InstructionText = resolvedText;
+            surface.InstructionTextPlain = NormalizeRichTextPlain(resolvedText, out _);
+        }
+        surface.ExpectedInteraction = "acknowledge_info";
+        surface.ExpectedControl = "native_confirm";
+        surface.SourceSignal =
+            "GameSessionOrchestrator.DialogStack.OpenDialogs; " +
+            "HUDDialogSimpleInfo.UIReferences.UITitleText._Text; UIDescription._Text";
+        return surface;
+    }
+
+    private HUDDialogSimpleInfo FindVisibleSupportedSimpleInfoDialog(
+        out string dialogIdentity,
+        out string titleTextKey)
+    {
+        dialogIdentity = null;
+        titleTextKey = null;
+        System.Collections.IEnumerable openDialogs = TryGetOpenDialogs(TryGetDialogStack());
+        if (openDialogs == null) return null;
+        UnityEngine.Object[] dialogs = Resources.FindObjectsOfTypeAll(typeof(HUDDialogSimpleInfo));
+        if (dialogs == null) return null;
+        for (int i = 0; i < dialogs.Length; i++)
+        {
+            HUDDialogSimpleInfo dialog = dialogs[i] as HUDDialogSimpleInfo;
+            if (dialog == null || !dialog.Visible || !IsOpenInDialogStack(openDialogs, dialog))
+                continue;
+            object title = TryGetFieldValueRecursive(
+                TryGetFieldValueRecursive(dialog, "UIReferences"),
+                "UITitleText");
+            string key = TryGetLazyTextKey(TryGetFieldValueRecursive(title, "_Text")?.ToString());
+            if (key == "tutorial.TPSplittersPopup.title")
+            {
+                dialogIdentity = "splitting_belts";
+                titleTextKey = key;
+                return dialog;
+            }
+            if (key == "tutorial.TPHalfDestroyersPopup.title")
+            {
+                dialogIdentity = "combining_machines";
+                titleTextKey = key;
+                return dialog;
+            }
+        }
+        return null;
     }
 
     private HUDDialogBeltAnchorsTutorial FindVisibleBeltAnchorsDialog()
@@ -126,7 +216,7 @@ public partial class Main
 
     private static bool IsOpenInDialogStack(
         System.Collections.IEnumerable openDialogs,
-        HUDDialogBeltAnchorsTutorial expected)
+        object expected)
     {
         foreach (object dialog in openDialogs)
         {

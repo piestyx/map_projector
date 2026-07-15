@@ -30,6 +30,13 @@ internal static class StrictCommandEnvelope
         "creator_control_revision", "authority_decision_id", "authority_policy_version",
         "source_proposal_id", "source_action_id"
     };
+    private static readonly HashSet<string> TutorialInfoRoot = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "command_id", "correlation_id", "schema_version", "command_type", "issued_at", "expires_at",
+        "session_identity", "expected_state_revision", "dialog_type", "dialog_identity",
+        "title_text_key", "creator_control_revision", "authority_decision_id",
+        "authority_policy_version", "source_proposal_id", "source_action_id"
+    };
     private static readonly HashSet<string> DeleteNullable = new HashSet<string>(StringComparer.Ordinal)
     {
         "expected_orientation"
@@ -79,6 +86,15 @@ internal static class StrictCommandEnvelope
         if (!parser.End) throw new FormatException("trailing command data");
     }
 
+    public static void ValidateTutorialInfo(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) throw new FormatException("empty command");
+        Parser parser = new Parser(json);
+        parser.Object(TutorialInfoRoot, false);
+        parser.SkipWhitespace();
+        if (!parser.End) throw new FormatException("trailing command data");
+    }
+
     public static void ValidateValues(NativePlacementCommand command)
     {
         string[] values = { command.CommandId, command.CorrelationId, command.SchemaVersion, command.CommandType,
@@ -93,15 +109,18 @@ internal static class StrictCommandEnvelope
                           command.CommandType == "place_mini_miner_v2";
         bool halfDestroyer = command.SchemaVersion == "orielle.shapez2.half_destroyer_command.1" &&
                             command.CommandType == "place_half_destroyer_v1";
+        bool rotator = command.SchemaVersion == "orielle.shapez2.rotator_command.1" &&
+                       command.CommandType == "place_rotator_v1";
         bool supportedOrientation = command.Orientation == "NoRotate" ||
                                     command.Orientation == "RotateCW" ||
                                     command.Orientation == "Rotate180" ||
                                     command.Orientation == "RotateCCW";
-        if ((!versionOne && !versionTwo && !halfDestroyer) || !supportedOrientation ||
+        if ((!versionOne && !versionTwo && !halfDestroyer && !rotator) || !supportedOrientation ||
             (versionOne && command.Orientation != "NoRotate") ||
-            (halfDestroyer
-                ? command.PlacementInitiatorId != "HalfDestroyerPlacementInitiator"
-                : command.PlacementInitiatorId != "ExtractorPlacementInitiator"))
+            (halfDestroyer && command.PlacementInitiatorId != "HalfDestroyerPlacementInitiator") ||
+            (rotator && command.PlacementInitiatorId != "RotatorCwPlacementInitiator") ||
+            (!halfDestroyer && !rotator &&
+             command.PlacementInitiatorId != "ExtractorPlacementInitiator"))
             throw new FormatException("unsupported command version or shape");
         if (!DateTime.TryParseExact(command.IssuedAt, "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _)
             || !DateTime.TryParseExact(command.ExpiresAt, "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _))
@@ -144,7 +163,8 @@ internal static class StrictCommandEnvelope
             if (string.IsNullOrWhiteSpace(values[i])) throw new FormatException("null or blank command field");
         if (command.SchemaVersion != "orielle.shapez2.guided_belt_route_command.1" ||
             command.CommandType != "place_guided_belt_route_v1" ||
-            command.TutorialStepId != "tutorial.TSExtractorBelts_3_ConnectExtractors" ||
+            (command.TutorialStepId != "tutorial.TSExtractorBelts_3_ConnectExtractors" &&
+             command.TutorialStepId != "tutorial.TSHalfDestroyers_2_ConnectHalfDestroyersToExtractors") ||
             command.PlacementInitiatorId != "ConveyorPathPlacementInitiator" ||
             command.BeltDefinitionId != "BeltDefaultVariant" || command.CreatorControlRevision < 1)
             throw new FormatException("unsupported guided belt command version or shape");
@@ -155,6 +175,32 @@ internal static class StrictCommandEnvelope
         string routeFingerprint = GuidedRouteFingerprint(command);
         if (!string.Equals(command.RouteFingerprint, routeFingerprint, StringComparison.Ordinal))
             throw new FormatException("route fingerprint does not match canonical route");
+        if (!string.Equals(command.CommandId, CanonicalId("cmd", command), StringComparison.Ordinal) ||
+            !string.Equals(command.CorrelationId, CanonicalId("cor", command), StringComparison.Ordinal))
+            throw new FormatException("command or correlation ID does not match canonical content");
+    }
+
+    public static void ValidateValues(NativeTutorialInfoCommand command)
+    {
+        string[] values = { command.CommandId, command.CorrelationId, command.SchemaVersion,
+            command.CommandType, command.IssuedAt, command.ExpiresAt, command.SessionIdentity,
+            command.ExpectedStateRevision, command.DialogType, command.DialogIdentity,
+            command.TitleTextKey, command.AuthorityDecisionId, command.AuthorityPolicyVersion,
+            command.SourceProposalId, command.SourceActionId };
+        for (int i = 0; i < values.Length; i++)
+            if (string.IsNullOrWhiteSpace(values[i])) throw new FormatException("null or blank command field");
+        bool supportedDialog = command.DialogType == "HUDDialogSimpleInfo" &&
+            ((command.DialogIdentity == "splitting_belts" &&
+              command.TitleTextKey == "tutorial.TPSplittersPopup.title") ||
+             (command.DialogIdentity == "combining_machines" &&
+              command.TitleTextKey == "tutorial.TPHalfDestroyersPopup.title"));
+        if (command.SchemaVersion != "orielle.shapez2.dialog_acknowledgement_command.1" ||
+            command.CommandType != "acknowledge_tutorial_info_v1" ||
+            command.CreatorControlRevision < 1 || !supportedDialog)
+            throw new FormatException("unsupported tutorial info command version or shape");
+        if (!DateTime.TryParseExact(command.IssuedAt, "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _) ||
+            !DateTime.TryParseExact(command.ExpiresAt, "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _))
+            throw new FormatException("timestamps are not canonical UTC values");
         if (!string.Equals(command.CommandId, CanonicalId("cmd", command), StringComparison.Ordinal) ||
             !string.Equals(command.CorrelationId, CanonicalId("cor", command), StringComparison.Ordinal))
             throw new FormatException("command or correlation ID does not match canonical content");
@@ -226,7 +272,26 @@ internal static class StrictCommandEnvelope
             ",\"session_identity\":" + Quote(command.SessionIdentity) +
             ",\"source_action_id\":" + Quote(command.SourceActionId) +
             ",\"source_proposal_id\":" + Quote(command.SourceProposalId) +
-            ",\"tutorial_step_id\":\"tutorial.TSExtractorBelts_3_ConnectExtractors\"}";
+            ",\"tutorial_step_id\":" + Quote(command.TutorialStepId) + "}";
+        return Digest(prefix, canonical);
+    }
+
+    private static string CanonicalId(string prefix, NativeTutorialInfoCommand command)
+    {
+        string canonical = "{\"authority_decision_id\":" + Quote(command.AuthorityDecisionId) +
+            ",\"authority_policy_version\":" + Quote(command.AuthorityPolicyVersion) +
+            ",\"command_type\":\"acknowledge_tutorial_info_v1\"" +
+            ",\"creator_control_revision\":" + command.CreatorControlRevision.ToString(CultureInfo.InvariantCulture) +
+            ",\"dialog_identity\":" + Quote(command.DialogIdentity) +
+            ",\"dialog_type\":\"HUDDialogSimpleInfo\"" +
+            ",\"expected_state_revision\":" + Quote(command.ExpectedStateRevision) +
+            ",\"expires_at\":" + Quote(command.ExpiresAt) +
+            ",\"issued_at\":" + Quote(command.IssuedAt) +
+            ",\"schema_version\":\"orielle.shapez2.dialog_acknowledgement_command.1\"" +
+            ",\"session_identity\":" + Quote(command.SessionIdentity) +
+            ",\"source_action_id\":" + Quote(command.SourceActionId) +
+            ",\"source_proposal_id\":" + Quote(command.SourceProposalId) +
+            ",\"title_text_key\":" + Quote(command.TitleTextKey) + "}";
         return Digest(prefix, canonical);
     }
 
@@ -236,7 +301,7 @@ internal static class StrictCommandEnvelope
             ",\"belt_definition_id\":\"BeltDefaultVariant\"" +
             ",\"placement_initiator_id\":\"ConveyorPathPlacementInitiator\"" +
             ",\"route_points\":" + Coordinates(command.RoutePoints) +
-            ",\"tutorial_step_id\":\"tutorial.TSExtractorBelts_3_ConnectExtractors\"}";
+            ",\"tutorial_step_id\":" + Quote(command.TutorialStepId) + "}";
         return Digest(null, canonical);
     }
 

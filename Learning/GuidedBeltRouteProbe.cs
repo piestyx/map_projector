@@ -10,6 +10,8 @@ namespace mapproj;
 public partial class Main
 {
     private const string BeltConnectionTutorialStep = "tutorial.TSExtractorBelts_3_ConnectExtractors";
+    private const string HalfDestroyerSplitBeltTutorialStep =
+        "tutorial.TSHalfDestroyers_2_ConnectHalfDestroyersToExtractors";
     private const int MaxGuidedBeltRouteEntries = 128;
 
     // The belt tutorial renders its expected buildings from TutorialPendingBuildingsWorldIndicator.
@@ -20,7 +22,9 @@ public partial class Main
         LearningTutorialSurface tutorial)
     {
         GuidedBeltRouteSurface result = GuidedBeltRouteSurface.AttemptedUnavailable();
-        if (tutorial == null || tutorial.StepId != BeltConnectionTutorialStep)
+        if (tutorial == null ||
+            (tutorial.StepId != BeltConnectionTutorialStep &&
+             tutorial.StepId != HalfDestroyerSplitBeltTutorialStep))
         {
             result.Limitation = "belt_connection_tutorial_not_active";
             return result;
@@ -202,6 +206,10 @@ public partial class Main
             reason = "fewer_than_two_points";
             return false;
         }
+        // Preserve the exact tutorial-owned final topology even when it cannot be represented
+        // as one path input. This lets the caller distinguish a single route from native branches.
+        result.ExpectedBuildings = expectedBuildings;
+        result.SourceSignal = sourceSignal;
         if (!TryBuildNativePathControls(
                 expectedCells,
                 definitions,
@@ -217,12 +225,12 @@ public partial class Main
             expectedCells[expectedCells.Count - 1]);
         if (nativeStartInputDirection == null)
         {
-            reason = "start_input_connector_direction_unavailable";
+            reason = "start_input_connector_direction_unavailable:native_entries=" + nativeEntries;
             return false;
         }
         if (nativeEndOutputDirection == null)
         {
-            reason = "terminal_route_direction_unavailable";
+            reason = "terminal_route_direction_unavailable:native_entries=" + nativeEntries;
             return false;
         }
 
@@ -287,7 +295,15 @@ public partial class Main
     {
         return !string.IsNullOrWhiteSpace(definitionId) &&
                (definitionId.IndexOf("Belt", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                definitionId.IndexOf("Merger", StringComparison.OrdinalIgnoreCase) >= 0);
+                definitionId.IndexOf("Merger", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                string.Equals(
+                    definitionId,
+                    "Splitter1To2LInternalVariant",
+                    StringComparison.Ordinal) ||
+                string.Equals(
+                    definitionId,
+                    "Splitter1To2LInternalVariantMirrored",
+                    StringComparison.Ordinal));
     }
 
     private static bool TryBuildNativePathControls(

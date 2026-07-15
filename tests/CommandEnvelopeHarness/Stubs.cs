@@ -56,4 +56,47 @@ internal sealed class NativeDeletionCommand
     public int Z => Coordinate?.Z ?? 0;
 }
 
+internal sealed class NativeGuidedBeltRouteCommand
+{
+    public string CommandId;
+    public string CorrelationId;
+    public string SchemaVersion;
+    public string CommandType;
+    public string IssuedAt;
+    public string ExpiresAt;
+    public string SessionIdentity;
+    public string ExpectedStateRevision;
+    public string TutorialStepId;
+    public string PlacementInitiatorId;
+    public string BeltDefinitionId;
+    public NativeCoordinate[] RoutePoints;
+    public NativeCoordinate[] Anchors;
+    public string RouteFingerprint;
+    public int CreatorControlRevision;
+    public string AuthorityDecisionId;
+    public string AuthorityPolicyVersion;
+    public string SourceProposalId;
+    public string SourceActionId;
+}
+
+internal sealed class NativeTutorialInfoCommand
+{
+    public string CommandId;
+    public string CorrelationId;
+    public string SchemaVersion;
+    public string CommandType;
+    public string IssuedAt;
+    public string ExpiresAt;
+    public string SessionIdentity;
+    public string ExpectedStateRevision;
+    public string DialogType;
+    public string DialogIdentity;
+    public string TitleTextKey;
+    public int CreatorControlRevision;
+    public string AuthorityDecisionId;
+    public string AuthorityPolicyVersion;
+    public string SourceProposalId;
+    public string SourceActionId;
+}
+
 internal sealed class CreatorControlRecord { }

@@ -342,6 +342,9 @@ internal sealed class InteractiveTutorialSurface
     public bool Available;
     public bool Visible;
     public string DialogType;
+    public string DialogIdentity;
+    public string TitleText;
+    public string TitleTextKey;
     public string TutorialKind;
     public string PhaseId;
     public int? PhaseIndex;

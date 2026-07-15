@@ -8,5 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../CommandBridge/StrictCommandEnvelope.cs" Link="StrictCommandEnvelope.cs" />
+    <Compile Include="../../CommandBridge/GuidedBeltDefinitionIdentity.cs" Link="GuidedBeltDefinitionIdentity.cs" />
+    <Compile Include="../../CommandBridge/NativePlacementInputIdentity.cs" Link="NativePlacementInputIdentity.cs" />
   </ItemGroup>
 </Project>

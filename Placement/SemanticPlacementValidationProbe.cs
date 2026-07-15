@@ -572,6 +572,11 @@ public partial class Main
                arguments[2].FullName == "Game.Core.Coordinates.GlobalTilePivot";
     }
 
+    private static bool IsExpectedRotatorPlacementInput(object input)
+    {
+        return NativePlacementInputIdentity.IsRotatorAreaInput(input?.GetType());
+    }
+
     private static void PopulateSemanticPlacementInput(object input, GlobalTileCoordinate coordinate)
     {
         PopulateSemanticPlacementInput(input, coordinate, GridRotation.NoRotate);

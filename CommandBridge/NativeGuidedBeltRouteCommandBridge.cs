@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -224,11 +225,16 @@ public partial class Main
             data.Clear();
             errors.ClearFlaggedErrors();
             InvokeNativeProcessorCollection(placer, data, errors, map, map.Layout.ToModel());
+            if (!TryResolveNativeBeltPathDefinitionIds(
+                    placer,
+                    out HashSet<string> nativeBeltPathDefinitionIds))
+            { Reject(result, "guided_route_definition_family_unavailable"); return; }
             if (!ValidateGuidedBeltPlacement(
                     data,
                     errors,
                     command,
                     currentRoute,
+                    nativeBeltPathDefinitionIds,
                     out string rejection,
                     out string diagnostic))
             {
@@ -429,6 +435,7 @@ public partial class Main
         IPlacementErrors errors,
         NativeGuidedBeltRouteCommand command,
         GuidedBeltRouteSurface currentRoute,
+        ISet<string> nativeBeltPathDefinitionIds,
         out string rejection,
         out string diagnostic)
     {
@@ -471,16 +478,26 @@ public partial class Main
             }
             else
             {
-                bool definitionMatches = string.Equals(
+                // Conveyor paths intentionally upgrade straight belts to splitters/mergers.
+                // The registered path placer's MatchingDefinitionFinder is the native semantic
+                // identity; concrete internal variants still remain bounded by exact transforms.
+                bool nativeEntryMatches = GuidedBeltDefinitionIdentity.MatchesNativeEntry(
                     expectedBuilding.DefinitionId,
                     actualDefinition,
-                    StringComparison.Ordinal);
+                    RouteCellKey(expectedBuilding.Coordinate),
+                    key,
+                    expectedBuilding.Rotation,
+                    building.Descriptor.Transform.Rotation.ToString(),
+                    nativeBeltPathDefinitionIds);
+                bool definitionMatches =
+                    nativeBeltPathDefinitionIds.Contains(expectedBuilding.DefinitionId) &&
+                    nativeBeltPathDefinitionIds.Contains(actualDefinition);
                 bool rotationMatches = string.Equals(
                     expectedBuilding.Rotation,
                     building.Descriptor.Transform.Rotation.ToString(),
                     StringComparison.Ordinal);
                 definitionsMatch &= definitionMatches;
-                rotationsMatch &= rotationMatches;
+                rotationsMatch &= nativeEntryMatches && rotationMatches;
                 if ((!definitionMatches || !rotationMatches) && mismatches.Count < 8)
                     mismatches.Add(
                         key + ":expected=" + expectedBuilding.DefinitionId + "/" +
@@ -531,6 +548,36 @@ public partial class Main
         else if (processorErrors != 0) rejection = "guided_route_processor_error";
         else { rejection = null; return true; }
         return false;
+    }
+
+    private static bool TryResolveNativeBeltPathDefinitionIds(
+        IEntityPlacer placer,
+        out HashSet<string> definitionIds)
+    {
+        definitionIds = new HashSet<string>(StringComparer.Ordinal);
+        object processors = TryGetPropertyValue(placer, "PlacementProcessors");
+        if (!(processors is IEnumerable enumerable)) return false;
+        foreach (object processor in enumerable)
+        {
+            if (processor == null ||
+                processor.GetType().FullName?.IndexOf(
+                    "PathAnchorsAndFillingProcessor",
+                    StringComparison.Ordinal) < 0)
+                continue;
+            object finder = TryGetFieldValueRecursive(processor, "MatchingDefinitionFinder") ??
+                            TryGetPropertyValue(processor, "MatchingDefinitionFinder");
+            object definitions = TryGetPropertyValue(finder, "Definitions");
+            if (!(definitions is IEnumerable nativeDefinitions)) continue;
+            foreach (object item in nativeDefinitions)
+            {
+                if (!(item is IBuildingDefinition definition) ||
+                    string.IsNullOrWhiteSpace(definition.Id.Name))
+                    continue;
+                definitionIds.Add(definition.Id.Name);
+            }
+        }
+        return definitionIds.Contains("BeltDefaultLeftInternalVariantMirrored") &&
+               definitionIds.Contains("Splitter1To2LInternalVariantMirrored");
     }
 
     private static string GuidedCoordinateKey(NativeCoordinate coordinate)
