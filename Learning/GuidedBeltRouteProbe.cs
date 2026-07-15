@@ -12,6 +12,8 @@ public partial class Main
     private const string BeltConnectionTutorialStep = "tutorial.TSExtractorBelts_3_ConnectExtractors";
     private const string HalfDestroyerSplitBeltTutorialStep =
         "tutorial.TSHalfDestroyers_2_ConnectHalfDestroyersToExtractors";
+    private const string HalfDestroyerMergeBeltTutorialStep =
+        "tutorial.TSFirstMilestoneDelivery_1_CompleteMilestoneDelivery";
     private const int MaxGuidedBeltRouteEntries = 128;
 
     // The belt tutorial renders its expected buildings from TutorialPendingBuildingsWorldIndicator.
@@ -24,7 +26,8 @@ public partial class Main
         GuidedBeltRouteSurface result = GuidedBeltRouteSurface.AttemptedUnavailable();
         if (tutorial == null ||
             (tutorial.StepId != BeltConnectionTutorialStep &&
-             tutorial.StepId != HalfDestroyerSplitBeltTutorialStep))
+             tutorial.StepId != HalfDestroyerSplitBeltTutorialStep &&
+             tutorial.StepId != HalfDestroyerMergeBeltTutorialStep))
         {
             result.Limitation = "belt_connection_tutorial_not_active";
             return result;
@@ -206,6 +209,21 @@ public partial class Main
             reason = "fewer_than_two_points";
             return false;
         }
+        // This tutorial stores the merge previews from the final merger back to the source belt.
+        // Native path placement consumes the opposite traversal: the endpoint with one input is
+        // the drag start and the endpoint with one output is the drag end. Preserve every native
+        // transform while orienting only the ordered path controls to that proven lifecycle.
+        if (result.TutorialStepId == HalfDestroyerMergeBeltTutorialStep &&
+            expectedBuildings[0].NativeInputDirection == null &&
+            expectedBuildings[0].NativeOutputDirection != null &&
+            expectedBuildings[expectedBuildings.Count - 1].NativeInputDirection != null &&
+            expectedBuildings[expectedBuildings.Count - 1].NativeOutputDirection != null)
+        {
+            expectedCells.Reverse();
+            definitions.Reverse();
+            expectedBuildings.Reverse();
+        }
+
         // Preserve the exact tutorial-owned final topology even when it cannot be represented
         // as one path input. This lets the caller distinguish a single route from native branches.
         result.ExpectedBuildings = expectedBuildings;
@@ -220,9 +238,8 @@ public partial class Main
             return false;
         }
         TileDirection? nativeStartInputDirection = expectedBuildings[0].NativeInputDirection;
-        TileDirection? nativeEndOutputDirection = TryReadRouteDirection(
-            expectedCells[expectedCells.Count - 2],
-            expectedCells[expectedCells.Count - 1]);
+        TileDirection? nativeEndOutputDirection =
+            expectedBuildings[expectedBuildings.Count - 1].NativeOutputDirection;
         if (nativeStartInputDirection == null)
         {
             reason = "start_input_connector_direction_unavailable:native_entries=" + nativeEntries;

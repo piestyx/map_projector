@@ -164,7 +164,8 @@ internal static class StrictCommandEnvelope
         if (command.SchemaVersion != "orielle.shapez2.guided_belt_route_command.1" ||
             command.CommandType != "place_guided_belt_route_v1" ||
             (command.TutorialStepId != "tutorial.TSExtractorBelts_3_ConnectExtractors" &&
-             command.TutorialStepId != "tutorial.TSHalfDestroyers_2_ConnectHalfDestroyersToExtractors") ||
+             command.TutorialStepId != "tutorial.TSHalfDestroyers_2_ConnectHalfDestroyersToExtractors" &&
+             command.TutorialStepId != "tutorial.TSFirstMilestoneDelivery_1_CompleteMilestoneDelivery") ||
             command.PlacementInitiatorId != "ConveyorPathPlacementInitiator" ||
             command.BeltDefinitionId != "BeltDefaultVariant" || command.CreatorControlRevision < 1)
             throw new FormatException("unsupported guided belt command version or shape");
@@ -193,7 +194,9 @@ internal static class StrictCommandEnvelope
             ((command.DialogIdentity == "splitting_belts" &&
               command.TitleTextKey == "tutorial.TPSplittersPopup.title") ||
              (command.DialogIdentity == "combining_machines" &&
-              command.TitleTextKey == "tutorial.TPHalfDestroyersPopup.title"));
+              command.TitleTextKey == "tutorial.TPHalfDestroyersPopup.title") ||
+             (command.DialogIdentity == "merging_belts" &&
+              command.TitleTextKey == "tutorial.TPFirstMilestoneDelivery_MergersPopup.title"));
         if (command.SchemaVersion != "orielle.shapez2.dialog_acknowledgement_command.1" ||
             command.CommandType != "acknowledge_tutorial_info_v1" ||
             command.CreatorControlRevision < 1 || !supportedDialog)

@@ -43,6 +43,52 @@ if (args.Length == 1 && args[0] == "--guided-belt-identity-test")
         "RotateCCW",
         "NoRotate",
         family), "altered rotation was accepted");
+    HashSet<string> mergeFamily = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "BeltDefaultLeftInternalVariantMirrored",
+        "Merger2To1LInternalVariantMirrored",
+        "Merger2To1LInternalVariant"
+    };
+    Require(GuidedBeltDefinitionIdentity.MatchesNativeEntry(
+        "BeltDefaultLeftInternalVariantMirrored",
+        "BeltDefaultLeftInternalVariantMirrored",
+        "-30:6:0",
+        "-30:6:0",
+        "NoRotate",
+        "NoRotate",
+        mergeFamily), "merge source transform was rejected");
+    Require(GuidedBeltDefinitionIdentity.MatchesNativeEntry(
+        "Merger2To1LInternalVariantMirrored",
+        "Merger2To1LInternalVariantMirrored",
+        "-30:7:0",
+        "-30:7:0",
+        "RotateCW",
+        "RotateCW",
+        mergeFamily), "merge middle transform was rejected");
+    Require(GuidedBeltDefinitionIdentity.MatchesNativeEntry(
+        "Merger2To1LInternalVariant",
+        "Merger2To1LInternalVariant",
+        "-30:8:0",
+        "-30:8:0",
+        "NoRotate",
+        "NoRotate",
+        mergeFamily), "merge terminal transform was rejected");
+    Require(!GuidedBeltDefinitionIdentity.MatchesNativeEntry(
+        "Merger2To1LInternalVariantMirrored",
+        "Merger2To1LInternalVariantMirrored",
+        "-30:7:0",
+        "-30:7:0",
+        "RotateCW",
+        "Rotate180",
+        mergeFamily), "altered merge-cell rotation was accepted");
+    Require(!GuidedBeltDefinitionIdentity.MatchesNativeEntry(
+        "Merger2To1LInternalVariant",
+        "Merger2To1LInternalVariant",
+        "-30:8:0",
+        "-30:7:0",
+        "NoRotate",
+        "NoRotate",
+        mergeFamily), "reordered merge-cell coordinate was accepted");
     Console.WriteLine("guided belt definition identity validated");
     return;
 }

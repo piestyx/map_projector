@@ -147,6 +147,12 @@ public partial class Main
                 titleTextKey = key;
                 return dialog;
             }
+            if (key == "tutorial.TPFirstMilestoneDelivery_MergersPopup.title")
+            {
+                dialogIdentity = "merging_belts";
+                titleTextKey = key;
+                return dialog;
+            }
         }
         return null;
     }
