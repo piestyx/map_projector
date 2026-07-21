@@ -32,6 +32,18 @@ public partial class Main
                 value = (int)longValue;
                 return true;
             }
+
+            if (propertyValue is uint uintValue && uintValue <= int.MaxValue)
+            {
+                value = (int)uintValue;
+                return true;
+            }
+
+            if (propertyValue is ulong ulongValue && ulongValue <= int.MaxValue)
+            {
+                value = (int)ulongValue;
+                return true;
+            }
         }
         catch
         {

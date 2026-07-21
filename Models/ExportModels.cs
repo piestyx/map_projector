@@ -241,6 +241,9 @@ internal sealed class LearningSurfaceStatus
     public LearningAvailableToolsSurface AvailableTools;
     public InteractiveTutorialSurface InteractiveTutorial;
     public GuidedBeltRouteSurface GuidedBeltRoute;
+    public DeliveryObjectiveSurface DeliveryObjective;
+    public ShapeResourceSurface ShapeResources;
+    public SquareExtractionSurface SquareExtraction;
 
     public static LearningSurfaceStatus NotAttemptedStatus()
     {
@@ -254,6 +257,9 @@ internal sealed class LearningSurfaceStatus
             AvailableTools = LearningAvailableToolsSurface.NotAttempted(),
             InteractiveTutorial = InteractiveTutorialSurface.NotAttempted()
             ,GuidedBeltRoute = GuidedBeltRouteSurface.NotAttempted()
+            ,DeliveryObjective = DeliveryObjectiveSurface.NotAttempted()
+            ,ShapeResources = ShapeResourceSurface.NotAttempted()
+            ,SquareExtraction = SquareExtractionSurface.NotAttempted()
         };
     }
 
@@ -269,6 +275,9 @@ internal sealed class LearningSurfaceStatus
             AvailableTools = LearningAvailableToolsSurface.NotAttempted(),
             InteractiveTutorial = InteractiveTutorialSurface.NotAttempted()
             ,GuidedBeltRoute = GuidedBeltRouteSurface.NotAttempted()
+            ,DeliveryObjective = DeliveryObjectiveSurface.NotAttempted()
+            ,ShapeResources = ShapeResourceSurface.NotAttempted()
+            ,SquareExtraction = SquareExtractionSurface.NotAttempted()
         };
     }
 
@@ -284,8 +293,123 @@ internal sealed class LearningSurfaceStatus
             AvailableTools = LearningAvailableToolsSurface.AttemptedUnavailable(),
             InteractiveTutorial = InteractiveTutorialSurface.AttemptedUnavailable()
             ,GuidedBeltRoute = GuidedBeltRouteSurface.AttemptedUnavailable()
+            ,DeliveryObjective = DeliveryObjectiveSurface.AttemptedUnavailable()
+            ,ShapeResources = ShapeResourceSurface.AttemptedUnavailable()
+            ,SquareExtraction = SquareExtractionSurface.AttemptedUnavailable()
         };
     }
+}
+
+internal sealed class DeliveryObjectiveSurface
+{
+    public bool Available;
+    public string GoalId;
+    public string ShapeCode;
+    public int? Current;
+    public int? Required;
+    public string DestinationId;
+    public string SourceSignal;
+    public string Limitation;
+
+    public static DeliveryObjectiveSurface NotAttempted() => new DeliveryObjectiveSurface();
+    public static DeliveryObjectiveSurface AttemptedUnavailable() => new DeliveryObjectiveSurface
+    {
+        Limitation = "no_single_active_shape_delivery_goal"
+    };
+}
+
+internal sealed class ShapeResourceSurface
+{
+    public bool Available;
+    public string ShapeCode;
+    public string CoordinateSpace;
+    public IReadOnlyList<ShapeResourceChunk> Chunks;
+    public string SourceSignal;
+    public string Limitation;
+
+    public static ShapeResourceSurface NotAttempted() => new ShapeResourceSurface
+    {
+        Chunks = new List<ShapeResourceChunk>()
+    };
+
+    public static ShapeResourceSurface AttemptedUnavailable() => new ShapeResourceSurface
+    {
+        Chunks = new List<ShapeResourceChunk>(),
+        Limitation = "active_delivery_shape_resource_not_found"
+    };
+}
+
+internal sealed class ShapeResourceChunk
+{
+    public int X;
+    public int Y;
+    public int Z;
+}
+
+internal sealed class SquareExtractionSurface
+{
+    public bool Available;
+    public string ShapeCode;
+    public string CoordinateSpace;
+    public string PlacementInitiatorId;
+    public string DefinitionGroupId;
+    public IReadOnlyList<SquareExtractionCandidate> Candidates;
+    public IReadOnlyList<VortexBeltInput> VortexInputs;
+    public bool DeliveryRouteAvailable;
+    public IReadOnlyList<SemanticCoordinate> DeliveryRoutePoints;
+    public IReadOnlyList<SemanticCoordinate> DeliveryRouteAnchors;
+    public SemanticCoordinate DeliveryRouteSourceTarget;
+    public string DeliveryRouteSourceOrientation;
+    public bool DeliveryRouteRequiresExtractorReplacement;
+    public string DeliveryRouteSourceSignal;
+    public string DeliveryRouteLimitation;
+    public string SourceSignal;
+    public string Limitation;
+
+    public static SquareExtractionSurface NotAttempted() => new SquareExtractionSurface
+    {
+        Candidates = new List<SquareExtractionCandidate>(),
+        VortexInputs = new List<VortexBeltInput>(),
+        DeliveryRoutePoints = new List<SemanticCoordinate>(),
+        DeliveryRouteAnchors = new List<SemanticCoordinate>()
+    };
+
+    public static SquareExtractionSurface AttemptedUnavailable() => new SquareExtractionSurface
+    {
+        Candidates = new List<SquareExtractionCandidate>(),
+        VortexInputs = new List<VortexBeltInput>(),
+        DeliveryRoutePoints = new List<SemanticCoordinate>(),
+        DeliveryRouteAnchors = new List<SemanticCoordinate>(),
+        Limitation = "bounded_square_extraction_geometry_unavailable"
+    };
+}
+
+internal sealed class SquareExtractionCandidate
+{
+    public int X;
+    public int Y;
+    public int Z;
+    public string Orientation;
+    public string OutputDirection;
+    public int OutputX;
+    public int OutputY;
+    public int OutputZ;
+    public string ResourceChunk;
+    public bool ResourceRequirementValid;
+    public bool PlacementRequirementsValid;
+    public bool TargetOccupied;
+    public string ObservedDefinitionId;
+    public string ObservedOrientation;
+}
+
+internal sealed class VortexBeltInput
+{
+    public string DefinitionId;
+    public int X;
+    public int Y;
+    public int Z;
+    public string InputDirection;
+    public string HubDefinitionId;
 }
 
 internal sealed class GuidedBeltRouteSurface

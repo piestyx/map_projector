@@ -111,11 +111,15 @@ internal static class StrictCommandEnvelope
                             command.CommandType == "place_half_destroyer_v1";
         bool rotator = command.SchemaVersion == "orielle.shapez2.rotator_command.1" &&
                        command.CommandType == "place_rotator_v1";
+        bool squareExtractor =
+            command.SchemaVersion == "orielle.shapez2.square_extractor_command.1" &&
+            command.CommandType == "place_square_extractor_v1";
         bool supportedOrientation = command.Orientation == "NoRotate" ||
                                     command.Orientation == "RotateCW" ||
                                     command.Orientation == "Rotate180" ||
                                     command.Orientation == "RotateCCW";
-        if ((!versionOne && !versionTwo && !halfDestroyer && !rotator) || !supportedOrientation ||
+        if ((!versionOne && !versionTwo && !halfDestroyer && !rotator && !squareExtractor) ||
+            !supportedOrientation ||
             (versionOne && command.Orientation != "NoRotate") ||
             (halfDestroyer && command.PlacementInitiatorId != "HalfDestroyerPlacementInitiator") ||
             (rotator && command.PlacementInitiatorId != "RotatorCwPlacementInitiator") ||
@@ -161,11 +165,16 @@ internal static class StrictCommandEnvelope
             command.AuthorityPolicyVersion, command.SourceProposalId, command.SourceActionId };
         for (int i = 0; i < values.Length; i++)
             if (string.IsNullOrWhiteSpace(values[i])) throw new FormatException("null or blank command field");
-        if (command.SchemaVersion != "orielle.shapez2.guided_belt_route_command.1" ||
-            command.CommandType != "place_guided_belt_route_v1" ||
+        bool guided = command.SchemaVersion == "orielle.shapez2.guided_belt_route_command.1" &&
+                      command.CommandType == "place_guided_belt_route_v1";
+        bool squareDelivery =
+            command.SchemaVersion == "orielle.shapez2.square_delivery_belt_route_command.1" &&
+            command.CommandType == "place_square_delivery_route_v1";
+        if ((!guided && !squareDelivery) ||
             (command.TutorialStepId != "tutorial.TSExtractorBelts_3_ConnectExtractors" &&
              command.TutorialStepId != "tutorial.TSHalfDestroyers_2_ConnectHalfDestroyersToExtractors" &&
-             command.TutorialStepId != "tutorial.TSFirstMilestoneDelivery_1_CompleteMilestoneDelivery") ||
+             command.TutorialStepId != "tutorial.TSFirstMilestoneDelivery_1_CompleteMilestoneDelivery" &&
+             command.TutorialStepId != "MS1_ClassicOnboarding") ||
             command.PlacementInitiatorId != "ConveyorPathPlacementInitiator" ||
             command.BeltDefinitionId != "BeltDefaultVariant" || command.CreatorControlRevision < 1)
             throw new FormatException("unsupported guided belt command version or shape");
@@ -263,7 +272,7 @@ internal static class StrictCommandEnvelope
             ",\"authority_decision_id\":" + Quote(command.AuthorityDecisionId) +
             ",\"authority_policy_version\":" + Quote(command.AuthorityPolicyVersion) +
             ",\"belt_definition_id\":\"BeltDefaultVariant\"" +
-            ",\"command_type\":\"place_guided_belt_route_v1\"" +
+            ",\"command_type\":" + Quote(command.CommandType) +
             ",\"creator_control_revision\":" + command.CreatorControlRevision.ToString(CultureInfo.InvariantCulture) +
             ",\"expected_state_revision\":" + Quote(command.ExpectedStateRevision) +
             ",\"expires_at\":" + Quote(command.ExpiresAt) +
@@ -271,7 +280,7 @@ internal static class StrictCommandEnvelope
             ",\"placement_initiator_id\":\"ConveyorPathPlacementInitiator\"" +
             ",\"route_fingerprint\":" + Quote(command.RouteFingerprint) +
             ",\"route_points\":" + Coordinates(command.RoutePoints) +
-            ",\"schema_version\":\"orielle.shapez2.guided_belt_route_command.1\"" +
+            ",\"schema_version\":" + Quote(command.SchemaVersion) +
             ",\"session_identity\":" + Quote(command.SessionIdentity) +
             ",\"source_action_id\":" + Quote(command.SourceActionId) +
             ",\"source_proposal_id\":" + Quote(command.SourceProposalId) +

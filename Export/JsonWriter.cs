@@ -12,7 +12,7 @@ internal static class HeartbeatJson
         "full_map_export_not_implemented",
         "entity_export_not_implemented",
         "full_entity_export_not_implemented",
-        "command_ingestion_not_implemented"
+        "strategic_selection_not_implemented"
     };
 
     public static string Serialize(
@@ -208,7 +208,105 @@ internal static class HeartbeatJson
         AppendInteractiveTutorial(json, interactiveTutorial);
         json.AppendLine(",");
         AppendGuidedBeltRoute(json, learningSurface.GuidedBeltRoute ?? GuidedBeltRouteSurface.NotAttempted());
+        json.AppendLine(",");
+        AppendDeliveryObjective(json, learningSurface.DeliveryObjective ?? DeliveryObjectiveSurface.NotAttempted());
+        json.AppendLine(",");
+        AppendShapeResources(json, learningSurface.ShapeResources ?? ShapeResourceSurface.NotAttempted());
+        json.AppendLine(",");
+        AppendSquareExtraction(
+            json,
+            learningSurface.SquareExtraction ?? SquareExtractionSurface.NotAttempted());
         json.Append("  }");
+    }
+
+    private static void AppendDeliveryObjective(StringBuilder json, DeliveryObjectiveSurface value)
+    {
+        json.AppendLine("    \"delivery_objective\": {");
+        AppendJsonBoolProperty(json, "      ", "available", value.Available, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "goal_id", value.GoalId, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "shape_code", value.ShapeCode, trailingComma: true);
+        AppendNullableIntProperty(json, "      ", "current", value.Current, trailingComma: true);
+        AppendNullableIntProperty(json, "      ", "required", value.Required, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "destination_id", value.DestinationId, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "source_signal", value.SourceSignal, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "limitation", value.Limitation, trailingComma: false);
+        json.Append("    }");
+    }
+
+    private static void AppendShapeResources(StringBuilder json, ShapeResourceSurface value)
+    {
+        json.AppendLine("    \"shape_resources\": {");
+        AppendJsonBoolProperty(json, "      ", "available", value.Available, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "shape_code", value.ShapeCode, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "coordinate_space", value.CoordinateSpace, trailingComma: true);
+        json.AppendLine("      \"chunks\": [");
+        int count = value.Chunks?.Count ?? 0;
+        for (int i = 0; i < count; i++)
+        {
+            ShapeResourceChunk chunk = value.Chunks[i];
+            json.Append("        {\"x\": ").Append(chunk.X).Append(", \"y\": ").Append(chunk.Y).Append(", \"z\": ").Append(chunk.Z).Append("}");
+            if (i < count - 1) json.Append(',');
+            json.AppendLine();
+        }
+        json.AppendLine("      ],");
+        AppendNullableStringProperty(json, "      ", "source_signal", value.SourceSignal, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "limitation", value.Limitation, trailingComma: false);
+        json.Append("    }");
+    }
+
+    private static void AppendSquareExtraction(StringBuilder json, SquareExtractionSurface value)
+    {
+        json.AppendLine("    \"square_extraction\": {");
+        AppendJsonBoolProperty(json, "      ", "available", value.Available, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "shape_code", value.ShapeCode, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "coordinate_space", value.CoordinateSpace, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "placement_initiator_id", value.PlacementInitiatorId, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "definition_group_id", value.DefinitionGroupId, trailingComma: true);
+        json.AppendLine("      \"candidates\": [");
+        int candidateCount = value.Candidates?.Count ?? 0;
+        for (int i = 0; i < candidateCount; i++)
+        {
+            SquareExtractionCandidate candidate = value.Candidates[i];
+            json.AppendLine("        {");
+            AppendJsonIntProperty(json, "          ", "x", candidate.X, trailingComma: true);
+            AppendJsonIntProperty(json, "          ", "y", candidate.Y, trailingComma: true);
+            AppendJsonIntProperty(json, "          ", "z", candidate.Z, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "orientation", candidate.Orientation, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "output_direction", candidate.OutputDirection, trailingComma: true);
+            AppendJsonIntProperty(json, "          ", "output_x", candidate.OutputX, trailingComma: true);
+            AppendJsonIntProperty(json, "          ", "output_y", candidate.OutputY, trailingComma: true);
+            AppendJsonIntProperty(json, "          ", "output_z", candidate.OutputZ, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "resource_chunk", candidate.ResourceChunk, trailingComma: true);
+            AppendJsonBoolProperty(json, "          ", "resource_requirement_valid", candidate.ResourceRequirementValid, trailingComma: true);
+            AppendJsonBoolProperty(json, "          ", "placement_requirements_valid", candidate.PlacementRequirementsValid, trailingComma: true);
+            AppendJsonBoolProperty(json, "          ", "target_occupied", candidate.TargetOccupied, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "observed_definition_id", candidate.ObservedDefinitionId, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "observed_orientation", candidate.ObservedOrientation, trailingComma: false);
+            json.Append("        }");
+            if (i < candidateCount - 1) json.Append(',');
+            json.AppendLine();
+        }
+        json.AppendLine("      ],");
+        json.AppendLine("      \"vortex_inputs\": [");
+        int inputCount = value.VortexInputs?.Count ?? 0;
+        for (int i = 0; i < inputCount; i++)
+        {
+            VortexBeltInput input = value.VortexInputs[i];
+            json.AppendLine("        {");
+            AppendNullableStringProperty(json, "          ", "definition_id", input.DefinitionId, trailingComma: true);
+            AppendJsonIntProperty(json, "          ", "x", input.X, trailingComma: true);
+            AppendJsonIntProperty(json, "          ", "y", input.Y, trailingComma: true);
+            AppendJsonIntProperty(json, "          ", "z", input.Z, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "input_direction", input.InputDirection, trailingComma: true);
+            AppendNullableStringProperty(json, "          ", "hub_definition_id", input.HubDefinitionId, trailingComma: false);
+            json.Append("        }");
+            if (i < inputCount - 1) json.Append(',');
+            json.AppendLine();
+        }
+        json.AppendLine("      ],");
+        AppendNullableStringProperty(json, "      ", "source_signal", value.SourceSignal, trailingComma: true);
+        AppendNullableStringProperty(json, "      ", "limitation", value.Limitation, trailingComma: false);
+        json.Append("    }");
     }
 
     private static void AppendInteractiveTutorial(
@@ -1483,6 +1581,62 @@ internal static class HeartbeatJson
         bool trailingComma)
     {
         AppendStringArrayProperty(json, "    ", name, values, trailingComma);
+    }
+
+    private static void AppendSemanticCoordinateArray(
+        StringBuilder json,
+        string indent,
+        string name,
+        IReadOnlyList<SemanticCoordinate> values,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": [");
+        int count = values?.Count ?? 0;
+        for (int i = 0; i < count; i++)
+        {
+            SemanticCoordinate coordinate = values[i];
+            if (i > 0) json.Append(',');
+            json.Append("{\"x\":");
+            json.Append(coordinate.X.ToString(CultureInfo.InvariantCulture));
+            json.Append(",\"y\":");
+            json.Append(coordinate.Y.ToString(CultureInfo.InvariantCulture));
+            json.Append(",\"z\":");
+            json.Append((coordinate.Z ?? 0).ToString(CultureInfo.InvariantCulture));
+            json.Append('}');
+        }
+        json.Append(']');
+        if (trailingComma) json.Append(',');
+        json.AppendLine();
+    }
+
+    private static void AppendNullableSemanticCoordinate(
+        StringBuilder json,
+        string indent,
+        string name,
+        SemanticCoordinate value,
+        bool trailingComma)
+    {
+        json.Append(indent);
+        AppendJsonString(json, name);
+        json.Append(": ");
+        if (value == null)
+        {
+            json.Append("null");
+        }
+        else
+        {
+            json.Append("{\"x\":");
+            json.Append(value.X.ToString(CultureInfo.InvariantCulture));
+            json.Append(",\"y\":");
+            json.Append(value.Y.ToString(CultureInfo.InvariantCulture));
+            json.Append(",\"z\":");
+            json.Append((value.Z ?? 0).ToString(CultureInfo.InvariantCulture));
+            json.Append('}');
+        }
+        if (trailingComma) json.Append(',');
+        json.AppendLine();
     }
 
     private static void AppendStringArrayProperty(

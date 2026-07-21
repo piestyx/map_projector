@@ -7,9 +7,9 @@
 **Game Website**: [Shapez 2](https://shapez2.com/)  
 **Official Twitter/X**: [tobspr Games](https://x.com/tobspr)
 
-`map_projector` is a private local Shapez 2 observation bridge used by Orielle. It is built on ShapezShifter, loaded as a local mod, and exports bounded JSON snapshots plus append-only event records for external inspection. It is read-only by design.
+`map_projector` is a private local Shapez 2 integration used by Orielle. It is built on ShapezShifter, loaded as a local mod, and exports bounded factual JSON snapshots plus append-only event records. A separate fail-closed command bridge validates and executes actions already selected and authorised by Orielle.
 
-This repo exists to observe the live game state safely. It does not place buildings, ingest commands, mutate saves, or execute Orielle decisions.
+The observation path does not select targets, orientations, routes, or policies. Native request validation may reject an externally selected action, but it does not replace or optimise that selection.
 
 ## Status
 
@@ -24,11 +24,12 @@ This repo exists to observe the live game state safely. It does not place buildi
 - Event JSONL export is working.
 - A developer-only F12 placement call-path investigation is available and remains read-only.
 - The same F12 press runs a native semantic Mini-Miner validation experiment without confirmation or action scheduling.
-- No command or action execution surface exists.
+- Strict creator-control, revision-bound command ingestion and native execution are available for the currently supported bounded actions.
+- Ordinary Square-resource extraction exports every observed Mini-Miner configuration; it does not select one.
 
 Current schema versions:
 
-- `state.json`: `1.5`
+- `state.json`: `1.6`
 - `spatial_substrate.json`: `spatial_substrate.0.1`
 - `events.jsonl`: `event.0.1`
 
@@ -52,18 +53,20 @@ Current schema versions:
    observed spaces, runtime-backed `global_chunk -> global_tile` scale, `TILES_PER_CHUNK = 20`, and bounded conversion examples.
 11. On one explicit F12 press per mod load, records focused placement call-path metadata without invoking placement methods.
 12. Exercises the registered extractor line placer's native processor chain with start and end fixed to one highlighted tile, then discards the temporary placement state.
+13. Exports an ordinary delivery objective, Square-resource chunks, native Mini-Miner configurations, and Vortex input facts when available.
+14. Validates externally selected, authorised native commands against current creator control and state revision before execution.
 
 ## What This Mod Does Not Do
 
-This mod observes. It does not play.
+This mod supplies facts and a bounded native safety/execution boundary. It is not Orielle's decision-maker.
 
 - No keyboard or mouse gameplay control. F12 only triggers non-mutating diagnostics.
 - No placement is performed by the F12 call-path, semantic-validation or orientation probes.
-- No deletion.
 - No save mutation.
-- No planner or solver logic.
-- No action candidates.
-- No valid-placement inference.
+- No source, target, orientation, or route selection.
+- No planner, scorer, policy, or solver logic.
+- No Orielle action candidates or proposals are created in this repository.
+- Native placement requirements are reported as facts and checked again for a requested command.
 - No empty-space inference.
 - No chunk-to-tile expansion is applied.
 - No OCR or pixel scraping.
@@ -303,13 +306,13 @@ Boundary:
 ## Known Limitations
 
 - Hotbar key export is still inferred, not runtime keybinding-confirmed.
-- Valid placement is not inferred.
+- Native placement-requirement status is factual and may be incomplete; command execution revalidates native semantics.
 - Empty space is not inferred.
 - Chunk-to-tile expansion is not applied.
 - Current highlight geometry is proven for the active tutorial path, not all tutorials.
 - Current coordinate model is factual but not yet used for placement.
 - No selected-tool or placement-preview validity export exists yet.
-- No command or action surface exists.
+- The command surface is deliberately bounded and never selects strategy.
 - No session or run identifier is written into `events.jsonl` yet.
 - `state.json` has grown and may need another split later if the compact surface expands further.
 
@@ -317,11 +320,12 @@ Boundary:
 
 - Prefer small bounded exports.
 - Keep heavyweight exports split away from `state.json`.
-- New runtime probes must stay read-only and exception-safe.
+- New observation probes must stay non-mutating and exception-safe.
 - Unknown values should remain `null` or explicitly unavailable.
 - Warnings should be explicit and bounded.
 - Do not infer from visuals.
-- Do not add execution in this repo without explicit design approval.
+- Keep execution fail-closed, revision-bound, creator-controlled, and separate from observation.
+- Do not add strategic selection to this repository.
 
 ## Useful Commands
 

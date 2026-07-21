@@ -31,6 +31,9 @@ public partial class Main
     private const string ExpectedHalfDestroyerPlacementInitiator = "HalfDestroyerPlacementInitiator";
     private const string NativeRotatorCommandSchema = "orielle.shapez2.rotator_command.1";
     private const string NativeRotatorCommandType = "place_rotator_v1";
+    private const string NativeSquareExtractorCommandSchema =
+        "orielle.shapez2.square_extractor_command.1";
+    private const string NativeSquareExtractorCommandType = "place_square_extractor_v1";
     private const string ExpectedRotatorTutorialStep =
         "tutorial.TSHalfDestroyers_3_PlaceRotatorsAfterHalfDestroyers";
     private const string ExpectedRotatorPlacementInitiator = "RotatorCwPlacementInitiator";
@@ -73,7 +76,8 @@ public partial class Main
             ProcessNativeDeletionCommand(path, outbox, archive, ledgerDirectory);
             return;
         }
-        if (string.Equals(commandType, NativeGuidedBeltCommandType, StringComparison.Ordinal))
+        if (string.Equals(commandType, NativeGuidedBeltCommandType, StringComparison.Ordinal) ||
+            string.Equals(commandType, NativeSquareDeliveryBeltCommandType, StringComparison.Ordinal))
         {
             ProcessNativeGuidedBeltRouteCommand(path, outbox, archive, ledgerDirectory);
             return;
@@ -202,9 +206,12 @@ public partial class Main
         result.ReceivedAtUtc = command.IssuedAt;
         bool halfDestroyer = command.SchemaVersion == NativeHalfDestroyerCommandSchema && command.CommandType == NativeHalfDestroyerCommandType;
         bool rotator = command.SchemaVersion == NativeRotatorCommandSchema && command.CommandType == NativeRotatorCommandType;
+        bool squareExtractor = command.SchemaVersion == NativeSquareExtractorCommandSchema &&
+                               command.CommandType == NativeSquareExtractorCommandType;
         bool versionOne = command.SchemaVersion == NativeCommandSchema && command.CommandType == NativeCommandType;
         bool versionTwo = command.SchemaVersion == NativeCommandSchemaV2 && command.CommandType == NativeCommandTypeV2;
-        if ((!versionOne && !versionTwo && !halfDestroyer && !rotator) || !TryParseNativeOrientation(command.Orientation, out GridRotation requestedRotation) ||
+        if ((!versionOne && !versionTwo && !halfDestroyer && !rotator && !squareExtractor) ||
+            !TryParseNativeOrientation(command.Orientation, out GridRotation requestedRotation) ||
             (versionOne && requestedRotation != GridRotation.NoRotate) || string.IsNullOrWhiteSpace(command.AuthorityDecisionId) ||
             string.IsNullOrWhiteSpace(command.AuthorityPolicyVersion))
         { Reject(result, "malformed_command"); return; }
@@ -243,17 +250,21 @@ public partial class Main
             expectedTutorial = ExpectedRotatorTutorialStep;
             expectedInitiator = ExpectedRotatorPlacementInitiator;
         }
-        bool tutorialMatches = string.Equals(learning?.Tutorial?.StepId, expectedTutorial, StringComparison.Ordinal) ||
+        bool tutorialMatches = squareExtractor
+            ? IsActiveSquareDeliveryObjective(learning)
+            : string.Equals(learning?.Tutorial?.StepId, expectedTutorial, StringComparison.Ordinal) ||
             (halfDestroyer && string.Equals(
                 learning?.Tutorial?.StepId,
                 ExpectedHalfDestroyerAfterRotatorsTutorialStep,
                 StringComparison.Ordinal));
-        if (!tutorialMatches) { Reject(result, "tutorial_mismatch"); return; }
+        if (!tutorialMatches) { Reject(result, squareExtractor ? "delivery_objective_mismatch" : "tutorial_mismatch"); return; }
 
-        List<PlacementDiagnosticCell> highlighted = BuildPlacementDiagnosticCellsForInitiator(learning, expectedInitiator);
+        List<PlacementDiagnosticCell> highlighted = squareExtractor
+            ? BuildSquareExtractionDiagnosticCells(learning, command, requestedRotation)
+            : BuildPlacementDiagnosticCellsForInitiator(learning, expectedInitiator);
         highlighted.Sort(CompareSemanticTargets);
         PlacementDiagnosticCell target = highlighted.Find(item => item.X == command.X && item.Y == command.Y && item.Z == command.Z);
-        if (target == null) { Reject(result, "target_not_highlighted"); return; }
+        if (target == null) { Reject(result, squareExtractor ? "square_resource_candidate_mismatch" : "target_not_highlighted"); return; }
         LearningToolItem tool = FindPlacementTool(learning, expectedInitiator);
         object initiatorObject = TryResolvePlacementInitiator(TryGetPlacementInitiatorRegistry(TryGetPlayerInteractionOrchestrator()), expectedInitiator);
         if (!(initiatorObject is IPlacementInitiator initiator) || tool == null || !initiator.CanStartPlacement() || initiator.IsPlacing)
@@ -354,6 +365,53 @@ public partial class Main
     }
 
     private static void Reject(NativeCommandResult result, string reason) { result.Disposition = "rejected"; result.ReasonCode = reason; }
+
+    private static bool IsActiveSquareDeliveryObjective(LearningSurfaceStatus learning)
+    {
+        DeliveryObjectiveSurface objective = learning?.DeliveryObjective;
+        return objective != null && objective.Available &&
+               string.Equals(objective.GoalId, "MS1_ClassicOnboarding", StringComparison.Ordinal) &&
+               string.Equals(objective.ShapeCode, "RrRrRrRr", StringComparison.Ordinal) &&
+               string.Equals(objective.DestinationId, "Vortex", StringComparison.Ordinal) &&
+               objective.Current.HasValue && objective.Required.HasValue &&
+               objective.Current.Value < objective.Required.Value;
+    }
+
+    private static List<PlacementDiagnosticCell> BuildSquareExtractionDiagnosticCells(
+        LearningSurfaceStatus learning,
+        NativePlacementCommand command,
+        GridRotation requestedRotation)
+    {
+        List<PlacementDiagnosticCell> cells = new List<PlacementDiagnosticCell>();
+        SquareExtractionSurface surface = learning?.SquareExtraction;
+        if (surface == null || !surface.Available ||
+            !string.Equals(surface.ShapeCode, "RrRrRrRr", StringComparison.Ordinal) ||
+            !string.Equals(surface.PlacementInitiatorId, ExpectedMiniMinerPlacementInitiator,
+                StringComparison.Ordinal) || surface.Candidates == null)
+        {
+            return cells;
+        }
+        for (int i = 0; i < surface.Candidates.Count; i++)
+        {
+            SquareExtractionCandidate candidate = surface.Candidates[i];
+            if (candidate.X != command.X || candidate.Y != command.Y || candidate.Z != command.Z ||
+                !string.Equals(candidate.Orientation, requestedRotation.ToString(),
+                    StringComparison.Ordinal) || !candidate.ResourceRequirementValid ||
+                candidate.TargetOccupied)
+            {
+                continue;
+            }
+            cells.Add(new PlacementDiagnosticCell
+            {
+                TargetKey = ExpectedMiniMinerPlacementInitiator,
+                X = candidate.X,
+                Y = candidate.Y,
+                Z = candidate.Z,
+                CoordinateSpace = "global_tile"
+            });
+        }
+        return cells;
+    }
 
     private static bool TryParseNativeOrientation(string value, out GridRotation rotation)
     {

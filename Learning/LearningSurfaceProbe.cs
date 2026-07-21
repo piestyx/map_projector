@@ -32,6 +32,7 @@ public partial class Main
                 playerInteraction,
                 placementInitiatorRegistry,
                 localizationResolver);
+            ProbeDeliveryObjectiveAndResources(learningSurface);
             ConnectHighlightTargetsToAvailableTools(learningSurface.HighlightTargets, learningSurface.AvailableTools);
             ProbeLearningHighlightTargetPlacementGeometry(currentStep, learningSurface.HighlightTargets);
             learningSurface.Status = DetermineLearningSurfaceStatus(learningSurface);

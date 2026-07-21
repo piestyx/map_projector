@@ -19,6 +19,9 @@ public partial class Main
 {
     private const string NativeGuidedBeltCommandSchema = "orielle.shapez2.guided_belt_route_command.1";
     private const string NativeGuidedBeltCommandType = "place_guided_belt_route_v1";
+    private const string NativeSquareDeliveryBeltCommandSchema =
+        "orielle.shapez2.square_delivery_belt_route_command.1";
+    private const string NativeSquareDeliveryBeltCommandType = "place_square_delivery_route_v1";
     private const string GuidedBeltInitiatorId = "ConveyorPathPlacementInitiator";
     private const string GuidedBeltDefinitionId = "BeltDefaultVariant";
 
@@ -133,6 +136,9 @@ public partial class Main
         string ledgerDirectory)
     {
         result.ReceivedAtUtc = command.IssuedAt;
+        bool squareDelivery =
+            command.SchemaVersion == NativeSquareDeliveryBeltCommandSchema &&
+            command.CommandType == NativeSquareDeliveryBeltCommandType;
         if (!DateTime.TryParse(
                 command.ExpiresAt,
                 CultureInfo.InvariantCulture,
@@ -152,7 +158,15 @@ public partial class Main
         if (string.IsNullOrWhiteSpace(runtime.GameInstanceId) ||
             !string.Equals(runtime.GameInstanceId, command.SessionIdentity, StringComparison.Ordinal))
         { Reject(result, "session_mismatch"); return; }
-        if (!string.Equals(learning?.Tutorial?.StepId, command.TutorialStepId, StringComparison.Ordinal))
+        if (squareDelivery)
+        {
+            if (!IsActiveSquareDeliveryObjective(learning))
+            { Reject(result, "delivery_objective_mismatch"); return; }
+        }
+        else if (!string.Equals(
+                     learning?.Tutorial?.StepId,
+                     command.TutorialStepId,
+                     StringComparison.Ordinal))
         { Reject(result, "tutorial_mismatch"); return; }
         if (!CreatorControlReader.TryRead(
                 CommandBridgePath,
@@ -171,7 +185,16 @@ public partial class Main
         ledger.ObservationRevision = currentRevision;
 
         GuidedBeltRouteSurface currentRoute = learning.GuidedBeltRoute;
-        if (!RouteMatchesCommand(currentRoute, command))
+        if (squareDelivery)
+        {
+            if (!SquareDeliveryRouteMatchesCommand(
+                    learning,
+                    command,
+                    out TileDirection squareStartDirection,
+                    out TileDirection squareEndDirection))
+            { Reject(result, "square_delivery_route_changed"); return; }
+        }
+        else if (!RouteMatchesCommand(currentRoute, command))
         { Reject(result, "guided_route_changed"); return; }
         if (!HasGuidedBeltTool(learning))
         { Reject(result, "guided_belt_tool_unavailable"); return; }
@@ -197,10 +220,25 @@ public partial class Main
         bool started = false;
         try
         {
-            if (currentRoute.NativeStartInputDirection == null ||
-                currentRoute.NativeEndOutputDirection == null)
-            { Reject(result, "guided_route_endpoint_direction_unavailable"); return; }
-            TileDirection initialDirection = currentRoute.NativeStartInputDirection.Value;
+            TileDirection initialDirection;
+            TileDirection finalDirection;
+            if (squareDelivery)
+            {
+                if (!SquareDeliveryRouteMatchesCommand(
+                        learning,
+                        command,
+                        out initialDirection,
+                        out finalDirection))
+                { Reject(result, "square_delivery_route_changed"); return; }
+            }
+            else
+            {
+                if (currentRoute.NativeStartInputDirection == null ||
+                    currentRoute.NativeEndOutputDirection == null)
+                { Reject(result, "guided_route_endpoint_direction_unavailable"); return; }
+                initialDirection = currentRoute.NativeStartInputDirection.Value;
+                finalDirection = currentRoute.NativeEndOutputDirection.Value;
+            }
             runner.StartPlacement(placer, false, RotationForDirection(initialDirection));
             started = true;
             if (!runner.TryGetCurrentPlacer(out IEntityPlacer current, out data) ||
@@ -216,7 +254,7 @@ public partial class Main
                 input,
                 command,
                 initialDirection,
-                currentRoute.NativeEndOutputDirection.Value);
+                finalDirection);
             object errorsObject = TryGetFieldValueRecursive(runnerObject, "PlacementErrors");
             object mapObject = TryGetFieldValueRecursive(runnerObject, "Map") ?? TryGetCurrentMapHandle();
             if (!(errorsObject is IPlacementErrors errors) || !(mapObject is IMapModel map))
@@ -229,14 +267,23 @@ public partial class Main
                     placer,
                     out HashSet<string> nativeBeltPathDefinitionIds))
             { Reject(result, "guided_route_definition_family_unavailable"); return; }
-            if (!ValidateGuidedBeltPlacement(
+            bool placementValid = squareDelivery
+                ? ValidateSquareDeliveryBeltPlacement(
+                    data,
+                    errors,
+                    command,
+                    nativeBeltPathDefinitionIds,
+                    out string rejection,
+                    out string diagnostic)
+                : ValidateGuidedBeltPlacement(
                     data,
                     errors,
                     command,
                     currentRoute,
                     nativeBeltPathDefinitionIds,
-                    out string rejection,
-                    out string diagnostic))
+                    out rejection,
+                    out diagnostic);
+            if (!placementValid)
             {
                 result.Diagnostic = diagnostic;
                 Reject(result, rejection);
@@ -259,7 +306,16 @@ public partial class Main
                 ? ProbeLearningSurface(finalRuntime)
                 : LearningSurfaceStatus.SkippedNotInGameplay();
             GuidedBeltRouteSurface finalRoute = finalLearning.GuidedBeltRoute;
-            if (!RouteMatchesCommand(finalRoute, command))
+            if (squareDelivery)
+            {
+                if (!SquareDeliveryRouteMatchesCommand(
+                        finalLearning,
+                        command,
+                        out _,
+                        out _))
+                { Reject(result, "square_delivery_route_changed"); return; }
+            }
+            else if (!RouteMatchesCommand(finalRoute, command))
             { Reject(result, "guided_route_changed"); return; }
             if (expiresAt <= DateTime.UtcNow)
             { result.Disposition = "expired"; result.ReasonCode = "expired_command"; return; }
@@ -335,6 +391,96 @@ public partial class Main
         for (int i = 0; i < command.Anchors.Length; i++)
             if (!CellMatches(route.Anchors[i], command.Anchors[i])) return false;
         return true;
+    }
+
+    private static bool SquareDeliveryRouteMatchesCommand(
+        LearningSurfaceStatus learning,
+        NativeGuidedBeltRouteCommand command,
+        out TileDirection startDirection,
+        out TileDirection endDirection)
+    {
+        startDirection = default;
+        endDirection = default;
+        SquareExtractionSurface surface = learning?.SquareExtraction;
+        if (!IsActiveSquareDeliveryObjective(learning) || surface == null || !surface.Available ||
+            !string.Equals(surface.ShapeCode, "RrRrRrRr", StringComparison.Ordinal) ||
+            !string.Equals(surface.PlacementInitiatorId,
+                ExpectedMiniMinerPlacementInitiator, StringComparison.Ordinal) ||
+            !string.Equals(command.TutorialStepId, "MS1_ClassicOnboarding", StringComparison.Ordinal) ||
+            !string.Equals(command.PlacementInitiatorId, GuidedBeltInitiatorId, StringComparison.Ordinal) ||
+            !string.Equals(command.BeltDefinitionId, GuidedBeltDefinitionId, StringComparison.Ordinal) ||
+            surface.Candidates == null || surface.VortexInputs == null ||
+            !surface.DeliveryRouteAvailable || surface.DeliveryRoutePoints == null ||
+            surface.DeliveryRouteAnchors == null ||
+            command.RoutePoints == null || command.Anchors == null)
+            return false;
+
+        SquareExtractionCandidate source = null;
+        for (int i = 0; i < surface.Candidates.Count; i++)
+        {
+            SquareExtractionCandidate candidate = surface.Candidates[i];
+            if (!candidate.TargetOccupied ||
+                string.IsNullOrWhiteSpace(candidate.ObservedDefinitionId) ||
+                candidate.ObservedDefinitionId.IndexOf("ExtractorDefault", StringComparison.Ordinal) < 0 ||
+                !string.Equals(candidate.ObservedOrientation, candidate.Orientation,
+                    StringComparison.Ordinal)) continue;
+            if (source != null) return false;
+            source = candidate;
+        }
+        if (source == null || !TryParseTileDirection(source.OutputDirection, out startDirection) ||
+            command.RoutePoints.Length < 2 ||
+            command.RoutePoints[0].X != source.OutputX ||
+            command.RoutePoints[0].Y != source.OutputY ||
+            command.RoutePoints[0].Z != source.OutputZ)
+            return false;
+
+        NativeCoordinate destination = command.RoutePoints[command.RoutePoints.Length - 1];
+        VortexBeltInput vortex = null;
+        for (int i = 0; i < surface.VortexInputs.Count; i++)
+        {
+            VortexBeltInput candidate = surface.VortexInputs[i];
+            if (candidate.X != destination.X || candidate.Y != destination.Y ||
+                candidate.Z != destination.Z) continue;
+            if (vortex != null) return false;
+            vortex = candidate;
+        }
+        if (vortex == null || !TryParseTileDirection(vortex.InputDirection, out endDirection))
+            return false;
+
+        if (surface.DeliveryRoutePoints.Count != command.RoutePoints.Length ||
+            surface.DeliveryRouteAnchors.Count != command.Anchors.Length)
+            return false;
+        for (int i = 0; i < command.RoutePoints.Length; i++)
+            if (!SemanticCoordinateMatches(
+                    surface.DeliveryRoutePoints[i], command.RoutePoints[i])) return false;
+        for (int i = 0; i < command.Anchors.Length; i++)
+            if (!SemanticCoordinateMatches(
+                    surface.DeliveryRouteAnchors[i], command.Anchors[i])) return false;
+        return true;
+    }
+
+    private static bool SemanticCoordinateMatches(
+        SemanticCoordinate left,
+        NativeCoordinate right) =>
+        left != null && right != null && left.X == right.X && left.Y == right.Y &&
+        (left.Z ?? 0) == right.Z;
+
+    private static bool CoordinatesEqual(NativeCoordinate left, NativeCoordinate right)
+    {
+        return left != null && right != null && left.X == right.X && left.Y == right.Y &&
+               left.Z == right.Z;
+    }
+
+    private static bool TryParseTileDirection(string value, out TileDirection direction)
+    {
+        switch (value)
+        {
+            case "East": direction = TileDirection.East; return true;
+            case "South": direction = TileDirection.South; return true;
+            case "West": direction = TileDirection.West; return true;
+            case "North": direction = TileDirection.North; return true;
+            default: direction = default; return false;
+        }
     }
 
     private static bool CellMatches(HighlightTargetCell cell, NativeCoordinate coordinate)
@@ -428,6 +574,109 @@ public partial class Main
         if (direction == TileDirection.West) return GridRotation.Rotate180;
         if (direction == TileDirection.North) return GridRotation.RotateCCW;
         throw new FormatException("guided Conveyor Belt route has an unsupported initial direction");
+    }
+
+    private static bool ValidateSquareDeliveryBeltPlacement(
+        IPlacementData data,
+        IPlacementErrors errors,
+        NativeGuidedBeltRouteCommand command,
+        ISet<string> nativeBeltPathDefinitionIds,
+        out string rejection,
+        out string diagnostic)
+    {
+        List<BuildingPlacement> buildings = new List<BuildingPlacement>();
+        List<IslandPlacement> islands = new List<IslandPlacement>();
+        data.GetAllBuildings(buildings);
+        data.GetAllIslands(islands);
+        bool definitionsMatch = true;
+        bool positionsMatch = true;
+        bool placeable = true;
+        HashSet<string> positions = new HashSet<string>(StringComparer.Ordinal);
+        List<string> invalidPlacements = new List<string>();
+        for (int i = 0; i < buildings.Count; i++)
+        {
+            BuildingPlacement building = buildings[i];
+            GlobalTileCoordinate position = building.Descriptor.Transform.Position;
+            string definitionId = building.Descriptor.Definition?.Id.Name;
+            definitionsMatch &= nativeBeltPathDefinitionIds.Contains(definitionId) ||
+                                string.Equals(definitionId,
+                                    "BeltPortSenderInternalVariant", StringComparison.Ordinal) ||
+                                string.Equals(definitionId,
+                                    "BeltPortReceiverInternalVariant", StringComparison.Ordinal);
+            positionsMatch &= CoordinateOnRoute(position, command.RoutePoints);
+            positions.Add(position.x.ToString(CultureInfo.InvariantCulture) + ":" +
+                          position.y.ToString(CultureInfo.InvariantCulture) + ":" +
+                          position.z.ToString(CultureInfo.InvariantCulture));
+            bool candidatePlaceable =
+                building.PlacementAllowability != PlacementAllowability.InvalidPlacement &&
+                building.PlacementAllowability !=
+                PlacementAllowability.ValidPlacementButRequiresAcknowledge &&
+                BuildingPlacementFeedbackExtensions.WillBePlaced(
+                    building.PlacementAllowability);
+            placeable &= candidatePlaceable;
+            if (!candidatePlaceable && invalidPlacements.Count < 64)
+                invalidPlacements.Add(
+                    position.x + ":" + position.y + ":" + position.z + "/" +
+                    building.Descriptor.Definition?.Id.Name + "/" +
+                    building.Descriptor.Transform.Rotation + "/" +
+                    building.PlacementAllowability);
+        }
+        int buildingRemovals = CountCollection(
+            TryGetPropertyValue(data, "ExtraBuildingsToRemovePositions"));
+        int islandRemovals = CountCollection(
+            TryGetPropertyValue(data, "ExtraIslandsToRemovePositions"));
+        int processorErrors = GatherPlacementErrors(errors).Count;
+        diagnostic = string.Format(
+            CultureInfo.InvariantCulture,
+            "route_points={0};anchors={1};building_count={2};unique_positions={3};island_count={4};positions_on_route={5};definitions_match={6};placeable={7};can_afford={8};can_afford_blueprint={9};can_fit_chunk={10};building_removals={11};island_removals={12};processor_errors={13}",
+            command.RoutePoints.Length,
+            command.Anchors.Length,
+            buildings.Count,
+            positions.Count,
+            islands.Count,
+            positionsMatch,
+            definitionsMatch,
+            placeable,
+            data.CanAfford,
+            data.CanAffordBlueprintCost,
+            data.CanFitChunkLimit,
+            buildingRemovals,
+            islandRemovals,
+            processorErrors);
+        if (invalidPlacements.Count > 0)
+            diagnostic += ";invalid=" + string.Join("|", invalidPlacements);
+        if (buildings.Count == 0 || positions.Count != buildings.Count || !positionsMatch)
+            rejection = "square_delivery_route_candidate_mismatch";
+        else if (islands.Count != 0) rejection = "candidate_island_count_mismatch";
+        else if (!definitionsMatch) rejection = "guided_route_definition_mismatch";
+        else if (!placeable) rejection = "guided_route_not_placeable";
+        else if (!data.CanAfford || !data.CanAffordBlueprintCost)
+            rejection = "guided_route_unaffordable";
+        else if (!data.CanFitChunkLimit) rejection = "guided_route_chunk_limit_failed";
+        else if (buildingRemovals != 0) rejection = "guided_route_requests_building_removal";
+        else if (islandRemovals != 0) rejection = "guided_route_requests_island_removal";
+        else if (processorErrors != 0) rejection = "guided_route_processor_error";
+        else { rejection = null; return true; }
+        return false;
+    }
+
+    private static bool CoordinateOnRoute(
+        GlobalTileCoordinate coordinate,
+        NativeCoordinate[] routePoints)
+    {
+        for (int i = 1; i < routePoints.Length; i++)
+        {
+            NativeCoordinate start = routePoints[i - 1];
+            NativeCoordinate end = routePoints[i];
+            if (coordinate.z != start.Z || coordinate.z != end.Z) continue;
+            if (start.X == end.X && coordinate.x == start.X &&
+                coordinate.y >= Math.Min(start.Y, end.Y) &&
+                coordinate.y <= Math.Max(start.Y, end.Y)) return true;
+            if (start.Y == end.Y && coordinate.y == start.Y &&
+                coordinate.x >= Math.Min(start.X, end.X) &&
+                coordinate.x <= Math.Max(start.X, end.X)) return true;
+        }
+        return false;
     }
 
     private static bool ValidateGuidedBeltPlacement(

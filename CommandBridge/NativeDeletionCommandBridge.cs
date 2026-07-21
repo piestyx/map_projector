@@ -133,7 +133,9 @@ public partial class Main
         if (string.IsNullOrWhiteSpace(runtime.GameInstanceId) ||
             !string.Equals(runtime.GameInstanceId, command.SessionIdentity, StringComparison.Ordinal))
         { Reject(result, "session_mismatch"); return; }
-        if (!string.Equals(learning?.Tutorial?.StepId, ExpectedDeletionTutorialStep, StringComparison.Ordinal))
+        bool squareExtractorRecovery = IsSquareExtractorRecoveryDeletion(learning, command);
+        if (!string.Equals(learning?.Tutorial?.StepId, ExpectedDeletionTutorialStep, StringComparison.Ordinal) &&
+            !squareExtractorRecovery)
         { Reject(result, "tutorial_mismatch"); return; }
         if (!CreatorControlReader.TryRead(CommandBridgePath, out CreatorControlRecord control, out string controlReason))
         { Reject(result, controlReason); return; }
@@ -225,6 +227,41 @@ public partial class Main
     {
         return string.Equals(definitionId, "ExtractorDefaultVariant", StringComparison.Ordinal) ||
                string.Equals(definitionId, "ExtractorDefaultInternalVariant", StringComparison.Ordinal);
+    }
+
+    private static bool IsSquareExtractorRecoveryDeletion(
+        LearningSurfaceStatus learning,
+        NativeDeletionCommand command)
+    {
+        SquareExtractionSurface surface = learning?.SquareExtraction;
+        if (!IsActiveSquareDeliveryObjective(learning) || surface == null ||
+            !surface.Available || !surface.DeliveryRouteAvailable ||
+            !surface.DeliveryRouteRequiresExtractorReplacement ||
+            surface.DeliveryRouteSourceTarget == null ||
+            string.IsNullOrWhiteSpace(surface.DeliveryRouteSourceOrientation) ||
+            surface.DeliveryRouteSourceTarget.X != command.X ||
+            surface.DeliveryRouteSourceTarget.Y != command.Y ||
+            (surface.DeliveryRouteSourceTarget.Z ?? 0) != command.Z ||
+            string.Equals(surface.DeliveryRouteSourceOrientation,
+                command.ExpectedOrientation, StringComparison.Ordinal) ||
+            surface.Candidates == null)
+            return false;
+        int matches = 0;
+        for (int i = 0; i < surface.Candidates.Count; i++)
+        {
+            SquareExtractionCandidate candidate = surface.Candidates[i];
+            if (candidate.X != command.X || candidate.Y != command.Y || candidate.Z != command.Z ||
+                !candidate.TargetOccupied ||
+                !string.Equals(candidate.ObservedDefinitionId,
+                    command.ExpectedDefinitionId, StringComparison.Ordinal) ||
+                !string.Equals(candidate.ObservedOrientation,
+                    command.ExpectedOrientation, StringComparison.Ordinal) ||
+                !string.Equals(candidate.Orientation,
+                    command.ExpectedOrientation, StringComparison.Ordinal))
+                continue;
+            matches++;
+        }
+        return matches == 1;
     }
 
     private static string ReadNativeCommandType(string path)

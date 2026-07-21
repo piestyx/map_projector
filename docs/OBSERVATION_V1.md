@@ -1,6 +1,6 @@
 # Observation V1
 
-Observation V1 is the current proven shape of the private Shapez 2 map projector bridge. It is an observation/export mod, not an in-game controller.
+Observation V1 describes the factual export half of the private Shapez 2 map projector integration. Command validation and execution exist separately; the observation path is not an in-game decision-maker.
 
 ## Proven
 
@@ -18,7 +18,7 @@ Observation V1 is the current proven shape of the private Shapez 2 map projector
 
 - Highlighted placement coordinates are not always available through the current safe provider path.
 - Hotbar key data is inferred from toolbar path, not confirmed from runtime keybinding state.
-- There is no command ingestion.
+- Command ingestion is outside this observation contract and is implemented by a separate strict bridge.
 - There is no input automation.
 - There is no save mutation.
 - There is no full entity export.
@@ -29,11 +29,12 @@ Observation V1 is the current proven shape of the private Shapez 2 map projector
 
 ## Architecture Boundary
 
-- The mod is an observation/export bridge.
+- This document covers the observation/export boundary.
 - The mod is not Orielle's brain.
 - The mod does not decide actions.
 - The mod does not learn.
 - The mod does not plan.
+- Ordinary extractor candidates are exported as a complete factual set; no preferred candidate is exported.
 - External Orielle/controller components are expected to consume exports and reason outside the game process.
 
 ## Event Surface
