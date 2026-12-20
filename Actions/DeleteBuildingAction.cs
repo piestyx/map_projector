@@ -40,8 +40,7 @@ public partial class Main
         ActionModifyBuildings action = new ActionModifyBuildings(
             map, GameHelper.Core.LocalPlayer, payload, false);
         if (!action.IsPossible(mode)) return Rejected(result, "native_deletion_not_allowed");
-        if (!CreatorControl.IsRunning(LegacyBridgeRoot, out string controlReason))
-            return Rejected(result, controlReason);
+        if (!CanExecute(request, result)) return result;
         MarkExecuting(ledger, ledgerDirectory);
         if (!playerActions.TryScheduleAction(action))
             return Rejected(result, "native_deletion_not_scheduled");

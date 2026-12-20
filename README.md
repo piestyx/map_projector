@@ -1,60 +1,54 @@
+![Map Projector](assets/readme-banner.png)
+
+[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)](https://learn.microsoft.com/en-us/dotnet/) [![language](https://img.shields.io/badge/language-C%23-239120)](https://learn.microsoft.com/en-us/dotnet/csharp/tour-of-csharp/overview) [![OS](https://img.shields.io/badge/OS-Linux-0078D4)](https://kernel.org) [![CPU](https://img.shields.io/badge/CPU-x86__64-FF8C00)](#build-on-linux)
+
 # map_projector
 
-`map_projector` is Orielle's small local Shapez 2 interface. It has two production jobs:
+I built this for Orielle so I could read part of a Shapez 2 factory and send a move back. For example, I can see where a miner and the Vortex are, work out a conveyor route outside the game and ask Shapez 2 to place it. The game checks whether it fits. You can also just read the snapshots.
 
-1. write a compact useful game snapshot;
-2. execute one bounded native gameplay action requested by Orielle.
+## Build on Linux
 
-Planning, character expression, memory and learning belong to Python. The companion never chooses
-an extractor, orientation or conveyor route.
-
-## Local interface
-
-The mod writes:
-
-```text
-<persistent data>/orielle/shapez2/map_projector/state.json
-```
-
-Snapshot schema `orielle.shapez2.snapshot.1` contains the current ordinary delivery objective,
-relevant map tiles, placed buildings, observed belt paths, Vortex inputs, Mini-Miner placement
-options, native island-notch transitions and currently available action kinds. Tiles are bounded to
-the active resource-to-Vortex area and coordinates without an island, building or resource fact are
-omitted.
-
-`conveyor_placeable` means the tile is an empty native building surface. The actual conveyor
-placement attempt remains authoritative for full path semantics, affordability and connector
-behaviour.
-
-Orielle writes one request to:
-
-```text
-actions/inbox/<request_id>.json
-```
-
-and reads one result from:
-
-```text
-actions/results/<request_id>.json
-```
-
-Supported high-level actions are:
-
-- `place_mini_miner` with one coordinate and native orientation;
-- `place_conveyor_route` with one ordered route and endpoint directions;
-- `delete_building` with one observed coordinate and expected definition.
-
-The conveyor request is processed as one native path-placement action. The companion does not
-replace the requested route and does not expose a separate preflight operation.
-
-Requests carry a request identifier, a gameplay-fact snapshot revision and an expiry. The existing
-creator running/paused/stopped record remains enforced. A small on-disk ledger prevents a request
-from being executed twice after a crash.
-
-## Development
+I use the .NET 10 SDK. You'll need the game's managed assemblies and [Shapez Shifter 0.10.0 or later](manifest.json). From this folder, point Bash at the directory of game DLLs and the loader DLL.
 
 ```bash
-dotnet build mapproj.sln --no-restore
-dotnet run --project tests/CompanionHarness/CompanionHarness.csproj -- request
-dotnet run --project tests/CompanionHarness/CompanionHarness.csproj -- snapshot
+export SPZ2_PATH="/path/to/shapez 2/shapez 2_Data/Managed"
+export SPZ2_SHIFTER="/path/to/ShapezShifter.dll"
+dotnet build mapproj.csproj -c Release
+```
+
+The build stays in `bin/Release/netstandard2.1/`, even if you've set `SPZ2_PERSISTENT`.
+
+## Install and check
+
+Enable Shapez Shifter and its dependencies in the game. With the game closed, set the persistent data directory and install the two files below. This replaces an existing copy of those files.
+
+```bash
+export SPZ2_PERSISTENT="/path/to/Shapez 2 persistent data"
+install -Dm644 -t "${SPZ2_PERSISTENT:?Set SPZ2_PERSISTENT first}/mods/mapproj" \
+  bin/Release/netstandard2.1/{mapproj.dll,manifest.json}
+```
+
+Load a factory with an active delivery objective. Look for `orielle/shapez2/map_projector/state.json` under Unity's persistent data directory. If the game process inherits `SPZ2_PERSISTENT`, the mod uses that base directory for its files. Setting it in a build shell alone won't change a separately launched game.
+
+Check that `game_available` is true and `export_tick` advances roughly every two seconds. If the tick stays at 1, look for `map_projector tick registration failed` in Unity's `Player.log` and check the loader dependencies.
+
+The ordinary snapshot includes active objectives, nearby resource and building tiles, belts, Vortex inputs, island crossings and available actions. Use `objectives` when several lines are active. A missing count is unknown.
+
+## Sending a move
+
+All paths below are relative to the folder containing `state.json`.
+
+- Check `available_actions`. The mod supports `place_mini_miner`, `place_half_destroyer`, `place_conveyor_route`, `place_conveyor_route_elevated` and `delete_building`.
+- [Creator control](Control/CreatorControl.cs) in `command_bridge/creator_control/current.json` must be valid and running. Use a fresh `action-` ID, the current snapshot revision and a future UTC expiry. See the [request fields](Models/ActionModels.cs) and [validation rules](Actions/ActionRequestValidator.cs).
+- Write the complete request to a temporary file, then rename it to `actions/inbox/<request_id>.json`. Read `actions/results/<request_id>.json`. Reusing an ID won't replace the original outcome. If it's `uncertain`, check the factory before trying another move.
+
+A completed action means the game accepted the request. I still check later snapshots for delivery. Leave `training.json` absent for ordinary play. Its presence selects the [restricted version 2 interface](Control/TrainingBoundary.cs), which also checks the save, game instance, configuration and episode.
+
+## Offline checks
+
+The .NET 10 harness uses temporary files and a fake executor. It needs no game or loader. With both reference paths set, `./tests/build.sh` also checks the solution build and placement results against the game’s event library in a temporary directory.
+
+```bash
+dotnet run --project tests/CompanionHarness -- publication
+dotnet run --project tests/CompanionHarness -- actions
 ```

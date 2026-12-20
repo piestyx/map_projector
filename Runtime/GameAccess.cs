@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using Game.Core.Map.Simulation;
 using Game.Placement.Data;
 using Game.Placement.Processing;
@@ -78,7 +77,7 @@ public partial class Main
         // can lag behind the live map during save loading.
         try
         {
-            object research = StaticGameCoreAccessor.G?.Research;
+            object research = GameHelper.Core?.Research;
             if (research != null) return research;
         }
         catch (Exception error)
@@ -169,21 +168,18 @@ public partial class Main
 
     private string ResolveGameInstanceId(bool available, object map)
     {
-        if (!available || map == null)
-        {
-            LastMapHandle = null;
-            CurrentGameInstanceId = null;
-            return null;
-        }
-        if (!ReferenceEquals(map, LastMapHandle))
+        // Preserve identity across brief gaps without keeping an unloaded map alive.
+        if (!available || map == null) return null;
+        if (LastMapHandle == null || !LastMapHandle.TryGetTarget(out object previous) ||
+            !ReferenceEquals(map, previous))
         {
             GameInstanceEpoch++;
-            LastMapHandle = map;
+            LastMapHandle = new WeakReference<object>(map);
             CurrentGameInstanceId = string.Format(
                 System.Globalization.CultureInfo.InvariantCulture,
-                "game-{0:D4}-{1:x8}",
+                "game-{0:D4}-{1}",
                 GameInstanceEpoch,
-                RuntimeHelpers.GetHashCode(map));
+                Guid.NewGuid().ToString("N"));
         }
         return CurrentGameInstanceId;
     }

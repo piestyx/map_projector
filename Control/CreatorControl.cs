@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Runtime.Serialization;
-using System.Runtime.Serialization.Json;
 
 namespace mapproj;
 
@@ -18,10 +17,10 @@ internal static class CreatorControl
         }
         try
         {
-            using FileStream stream = File.OpenRead(path);
-            CreatorControlRecord record = (CreatorControlRecord)new DataContractJsonSerializer(
-                typeof(CreatorControlRecord)).ReadObject(stream);
-            if (record == null || string.IsNullOrWhiteSpace(record.State))
+            var record = SnapshotJson.ReadObject<CreatorControlRecord>(File.ReadAllBytes(path));
+            if (record == null || string.IsNullOrWhiteSpace(record.State) ||
+                record.Revision < 1 || record.ExpiresAt != null ||
+                record.SchemaVersion != "orielle.shapez2.creator_control.1")
             {
                 reason = "creator_control_invalid";
                 return false;
@@ -45,5 +44,8 @@ internal static class CreatorControl
 internal sealed class CreatorControlRecord
 {
     [DataMember(Name = "state", IsRequired = true)] public string State;
+    [DataMember(Name = "revision", IsRequired = true)] public int Revision;
+    [DataMember(Name = "schema_version", IsRequired = true)] public string SchemaVersion;
+    [DataMember(Name = "expires_at")] public string ExpiresAt;
 }
 

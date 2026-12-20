@@ -1,14 +1,23 @@
-using System.IO;
-using System.Runtime.Serialization.Json;
+using System;
+using System.Runtime.Serialization;
 
 namespace mapproj;
 
 internal static class ActionReader
 {
-    public static ActionRequest Read(string path)
+    public static bool TryRead(byte[] bytes, string fileId, out ActionRequest request)
     {
-        using FileStream stream = File.OpenRead(path);
-        return (ActionRequest)new DataContractJsonSerializer(typeof(ActionRequest)).ReadObject(stream);
+        request = null;
+        try
+        {
+            var envelope = SnapshotJson.ReadObject<ActionRequest>(bytes);
+            if (envelope == null || envelope.RequestId != fileId) return false;
+            // Keep matching identity fields in the result even when parameters are invalid.
+            request = envelope;
+            ActionRequestValidator.Validate(request);
+            return true;
+        }
+        catch (SerializationException) { return false; }
+        catch (FormatException) { return false; }
     }
 }
-

@@ -30,7 +30,7 @@ public partial class Main : IMod
     private FieldInfo GameSessionPlayerInteractionOrchestratorField;
     private FieldInfo PlayerInteractionToolbarField;
     private FieldInfo PlayerInteractionPlacementInitiatorRegistryField;
-    private object LastMapHandle;
+    private WeakReference<object> LastMapHandle;
     private int GameInstanceEpoch;
     private string CurrentGameInstanceId;
     private string LastRuntimeAccessFailure;
@@ -51,7 +51,8 @@ public partial class Main : IMod
         LegacyBridgeRoot = Path.Combine(InterfaceRoot, "command_bridge");
         RegisterTick();
         WriteSnapshot();
-        Logger.Info?.Log("map_projector ready: compact snapshots and high-level actions enabled");
+        if (TickHandleRegistered)
+            Logger.Info?.Log("map_projector ready: compact snapshots and high-level actions enabled");
     }
 
     public void Dispose()
@@ -107,7 +108,7 @@ public partial class Main : IMod
             ExportTick++;
             GameSnapshot snapshot = ReadGameSnapshot(ExportTick, DateTime.UtcNow);
             SnapshotJson.AssignRevision(snapshot);
-            SnapshotJson.WriteAtomically(SnapshotPath, SnapshotJson.Serialise(snapshot));
+            SnapshotJson.WriteAtomically(SnapshotPath, snapshot);
         }
         catch (Exception error)
         {

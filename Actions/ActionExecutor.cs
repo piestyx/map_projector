@@ -8,161 +8,229 @@ namespace mapproj;
 
 public partial class Main
 {
+    private string InboxDirectory;
+    private string ProcessingDirectory;
+    private string ArchiveDirectory;
+    private string ResultDirectory;
+    private string LedgerDirectory;
+
     private void ProcessNextAction()
     {
         if (string.IsNullOrWhiteSpace(ActionRoot)) return;
-        string inbox = Path.Combine(ActionRoot, "inbox");
-        string processing = Path.Combine(ActionRoot, "processing");
-        string archive = Path.Combine(ActionRoot, "archive");
-        string results = Path.Combine(ActionRoot, "results");
-        string ledger = Path.Combine(ActionRoot, "ledger");
         try
         {
-            Directory.CreateDirectory(inbox);
-            Directory.CreateDirectory(processing);
-            Directory.CreateDirectory(archive);
-            Directory.CreateDirectory(results);
-            RecoverInterruptedActions(processing, archive, results, ledger);
-            string[] files = Directory.GetFiles(inbox, "*.json");
-            Array.Sort(files, StringComparer.Ordinal);
-            if (files.Length == 0) return;
-            string claimed = Path.Combine(processing, Path.GetFileName(files[0]));
-            if (File.Exists(claimed)) return;
-            File.Move(files[0], claimed);
-            ProcessAction(claimed, archive, results, ledger);
+            if (InboxDirectory == null)
+            {
+                ProcessingDirectory = Path.Combine(ActionRoot, "processing");
+                ArchiveDirectory = Path.Combine(ActionRoot, "archive");
+                ResultDirectory = Path.Combine(ActionRoot, "results");
+                LedgerDirectory = Path.Combine(ActionRoot, "ledger");
+                Directory.CreateDirectory(ArchiveDirectory);
+                Directory.CreateDirectory(ResultDirectory);
+                InboxDirectory = Path.Combine(ActionRoot, "inbox");
+            }
+            // Recover even late interruptions before claiming one new request per tick.
+            foreach (string path in PendingFiles(ProcessingDirectory))
+            {
+                try { ProcessAction(path, interrupted: true); }
+                catch (IOException error) { LogPollFailure(error); }
+                catch (UnauthorizedAccessException error) { LogPollFailure(error); }
+            }
+            foreach (string path in PendingFiles(InboxDirectory))
+            {
+                string claimed = Path.Combine(ProcessingDirectory, Path.GetFileName(path));
+                if (File.Exists(claimed)) continue;
+                File.Move(path, claimed);
+                ProcessAction(claimed, interrupted: false);
+                break;
+            }
         }
         catch (Exception error)
         {
-            Logger.Error?.Log(
-                "map_projector action poll failed: " + error.GetType().Name + ": " + error.Message);
+            LogPollFailure(error);
         }
     }
 
-    private void ProcessAction(
-        string path,
-        string archiveDirectory,
-        string resultDirectory,
-        string ledgerDirectory)
+    private void LogPollFailure(Exception error) =>
+        Logger.Error?.Log("map_projector action poll failed: " + error.GetType().Name + ": " + error.Message);
+
+    private static string[] PendingFiles(string directory)
     {
-        string fallbackId = Path.GetFileNameWithoutExtension(path);
-        ActionRequest request = null;
-        RequestLedgerEntry ledger = null;
-        ActionResult result = new ActionResult
-        {
-            RequestId = fallbackId,
-            Action = "unknown",
-            Disposition = "failed",
-            Reason = "unexpected_failure"
-        };
         try
         {
-            request = ActionReader.Read(path);
-            ActionRequestValidator.Validate(request);
-            if (!string.Equals(request.RequestId, fallbackId, StringComparison.Ordinal))
-                throw new FormatException("request identifier does not match filename");
-            result.RequestId = request.RequestId;
-            result.Action = request.Action;
-            string digest = RequestLedger.DigestFile(path);
-            ledger = RequestLedger.Load(ledgerDirectory, request.RequestId);
-            if (ledger != null)
+            string[] files = Directory.GetFiles(directory, "*.json");
+            if (files.Length > 1) Array.Sort(files, StringComparer.Ordinal);
+            return files;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            Directory.CreateDirectory(directory);
+            return Array.Empty<string>();
+        }
+    }
+
+    private void ProcessAction(string path, bool interrupted)
+    {
+        // The filename owns the result path, even for a malformed or mismatched envelope.
+        string id = Path.GetFileNameWithoutExtension(path);
+        string resultPath = Path.Combine(ResultDirectory, Path.GetFileName(path));
+        string archivePath = Path.Combine(ArchiveDirectory, Path.GetFileName(path));
+        byte[] bytes = File.ReadAllBytes(path);
+        string digest = RequestLedger.Digest(bytes);
+        RequestLedgerEntry ledger;
+        try { ledger = RequestLedger.Load(LedgerDirectory, id); }
+        catch (Exception error) when (error is SerializationException || error is InvalidDataException)
+        {
+            // Keep the corrupt ledger for inspection and never retry a possible native action.
+            LogPollFailure(error);
+            WriteActionResult(resultPath, new ActionResult
             {
-                result.Disposition = string.Equals(
-                    ledger.RequestDigest, digest, StringComparison.Ordinal)
-                    ? "duplicate"
-                    : "rejected";
-                result.Reason = result.Disposition == "duplicate"
-                    ? "duplicate_original_" + ledger.Disposition
-                    : "request_payload_mismatch";
-                return;
-            }
+                RequestId = id, Action = "unknown",
+                Disposition = "uncertain", Reason = "invalid_request_ledger"
+            });
+            ArchiveAction(path, archivePath);
+            return;
+        }
+        bool mismatch = ledger != null && ledger.RequestDigest != digest;
+        if (mismatch)
+            Logger.Warning?.Log("map_projector rejected request_payload_mismatch for " + id);
+
+        // Never replace a terminal outcome with a duplicate or interruption diagnostic.
+        if (ledger?.State == "terminal")
+        {
+            WriteActionResult(resultPath, ledger.Result ?? new ActionResult
+            {
+                RequestId = id, Action = ledger.Action,
+                Disposition = ledger.Disposition, Reason = ledger.Reason
+            });
+            ArchiveAction(path, archivePath);
+            return;
+        }
+
+        ActionRequest request = null;
+        bool valid = !mismatch && ActionReader.TryRead(bytes, id, out request);
+        ActionResult result = new ActionResult
+        {
+            RequestId = id, Action = ledger?.Action ?? request?.Action ?? "unknown",
+            Disposition = "rejected", Reason = "malformed_request"
+        };
+        if (ledger == null && (File.Exists(resultPath) || File.Exists(archivePath)))
+        {
+            // An older installation may have retained only the result or archive.
+            result.Disposition = "uncertain";
+            result.Reason = "previous_request_outcome_unavailable";
+            WriteActionResult(resultPath, result);
+            ArchiveAction(path, archivePath);
+            return;
+        }
+        if (ledger != null || interrupted)
+        {
+            bool executing = ledger?.State == "executing";
+            result.Disposition = executing ? "uncertain" : "failed";
+            result.Reason = executing
+                ? "interrupted_after_native_execution_started"
+                : "interrupted_before_native_execution";
+        }
+        else if (valid)
+        {
             ledger = new RequestLedgerEntry
             {
-                RequestId = request.RequestId,
-                RequestDigest = digest,
-                Action = request.Action,
-                State = "claimed"
+                RequestId = id, RequestDigest = digest, Action = request.Action, State = "claimed"
             };
-            RequestLedger.Save(ledgerDirectory, ledger);
-            if (!DateTime.TryParse(
-                    request.ExpiresAt,
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.AdjustToUniversal,
-                    out DateTime expiresAt) || expiresAt <= DateTime.UtcNow)
+            RequestLedger.Save(LedgerDirectory, ledger);
+            try
             {
-                result.Disposition = "expired";
-                result.Reason = "request_expired";
-                return;
+                result = ExecuteAction(request, ledger, result);
             }
-            if (!CreatorControl.IsRunning(LegacyBridgeRoot, out string controlReason))
+            catch (Exception error)
             {
-                result.Disposition = "rejected";
-                result.Reason = controlReason;
-                return;
-            }
-            GameSnapshot current = ReadGameSnapshot(ExportTick, DateTime.UtcNow);
-            SnapshotJson.AssignRevision(current);
-            if (!current.GameAvailable)
-            {
-                result.Disposition = "rejected";
-                result.Reason = "game_unavailable";
-                return;
-            }
-            if (!string.Equals(current.Revision, request.SourceRevision, StringComparison.Ordinal))
-            {
-                result.Disposition = "rejected";
-                result.Reason = "snapshot_revision_changed";
-                return;
-            }
-            switch (request.Action)
-            {
-                case "place_mini_miner":
-                    result = ExecuteMiniMiner(request, current, ledger, ledgerDirectory);
-                    break;
-                case "place_conveyor_route":
-                case "place_conveyor_route_elevated":
-                    result = ExecuteConveyorRoute(request, current, ledger, ledgerDirectory);
-                    break;
-                case "delete_building":
-                    result = ExecuteDeleteBuilding(request, ledger, ledgerDirectory);
-                    break;
+                string failure = DescribeNativeActionFailure(error);
+                result.Disposition = ledger.State == "executing" ? "uncertain" : "failed";
+                result.Reason = ledger.State == "executing"
+                    ? "native_execution_result_unknown: " + failure
+                    : "native_action_failed: " + failure;
+                Logger.Error?.Log("map_projector action failed: " + failure);
             }
         }
-        catch (SerializationException)
+
+        result.GameInstanceId = request?.GameInstanceId;
+        result.EpisodeId = request?.EpisodeId;
+        ledger ??= new RequestLedgerEntry
+        {
+            RequestId = id, RequestDigest = digest, Action = result.Action
+        };
+        ledger.State = "terminal";
+        ledger.Disposition = result.Disposition;
+        ledger.Reason = result.Reason;
+        ledger.Result = result;
+        RequestLedger.Save(LedgerDirectory, ledger);
+        WriteActionResult(resultPath, result);
+        ArchiveAction(path, archivePath);
+    }
+
+    // Snapshotting and native placement validation can outlast a request.
+    // Check the same conditions on receipt and again before committing the move.
+    private bool CanExecute(ActionRequest request, ActionResult result)
+    {
+        if (!DateTime.TryParse(
+                request.ExpiresAt,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal,
+                out DateTime expiresAt) || expiresAt <= DateTime.UtcNow)
+        {
+            result.Disposition = "expired";
+            result.Reason = "request_expired";
+            return false;
+        }
+        if (!CreatorControl.IsRunning(LegacyBridgeRoot, out string controlReason))
         {
             result.Disposition = "rejected";
-            result.Reason = "malformed_request";
+            result.Reason = controlReason;
+            return false;
         }
-        catch (FormatException)
+        return true;
+    }
+
+    private ActionResult ExecuteAction(ActionRequest request, RequestLedgerEntry ledger, ActionResult result)
+    {
+        if (!CanExecute(request, result)) return result;
+        GameSnapshot current = ReadGameSnapshot(ExportTick, DateTime.UtcNow);
+        SnapshotJson.AssignRevision(current);
+        if (!current.GameAvailable)
         {
             result.Disposition = "rejected";
-            result.Reason = "malformed_request";
+            result.Reason = "game_unavailable";
+            return result;
         }
-        catch (Exception error)
+        if (!string.Equals(current.Revision, request.SourceRevision, StringComparison.Ordinal))
         {
-            string failure = DescribeNativeActionFailure(error);
-            result.Disposition = ledger?.State == "executing" ? "uncertain" : "failed";
-            result.Reason = ledger?.State == "executing"
-                ? "native_execution_result_unknown: " + failure
-                : "native_action_failed: " + failure;
-            Logger.Error?.Log("map_projector action failed: " + failure);
+            result.Disposition = "rejected";
+            result.Reason = "snapshot_revision_changed";
+            return result;
         }
-        finally
+        string configPath = Path.Combine(InterfaceRoot, "training.json");
+        if (File.Exists(configPath))
         {
-            if (request != null)
-            {
-                result.RequestId = request.RequestId;
-                result.Action = request.Action;
-            }
-            if (ledger != null)
-            {
-                ledger.State = "terminal";
-                ledger.Disposition = result.Disposition;
-                ledger.Reason = result.Reason;
-                RequestLedger.Save(ledgerDirectory, ledger);
-            }
-            WriteActionResult(resultDirectory, result);
-            ArchiveAction(path, archiveDirectory);
+            string reject = TrainingBoundary.Reject(request, current, TrainingBoundary.ReadConfig(configPath));
+            if (reject != null) { result.Disposition = "rejected"; result.Reason = reject; return result; }
         }
+        else if (request.SchemaVersion == "orielle.shapez2.action.2")
+        {
+            result.Disposition = "rejected"; result.Reason = "training_config_missing"; return result;
+        }
+        switch (request.Action)
+        {
+            case "place_mini_miner":
+                return ExecuteMiniMiner(request, current, ledger, LedgerDirectory);
+            case "place_half_destroyer":
+                return ExecuteHalfDestroyer(request, current, ledger, LedgerDirectory);
+            case "place_conveyor_route":
+            case "place_conveyor_route_elevated":
+                return ExecuteConveyorRoute(request, current, ledger, LedgerDirectory);
+            case "delete_building":
+                return ExecuteDeleteBuilding(request, ledger, LedgerDirectory);
+        }
+        throw new InvalidOperationException("unsupported action");
     }
 
     private static string DescribeNativeActionFailure(Exception error)
@@ -185,39 +253,6 @@ public partial class Main
         return type + " at " + location + ": " + message;
     }
 
-    private static void RecoverInterruptedActions(
-        string processingDirectory,
-        string archiveDirectory,
-        string resultDirectory,
-        string ledgerDirectory)
-    {
-        string[] files = Directory.GetFiles(processingDirectory, "*.json");
-        Array.Sort(files, StringComparer.Ordinal);
-        for (int index = 0; index < files.Length; index++)
-        {
-            string requestId = Path.GetFileNameWithoutExtension(files[index]);
-            RequestLedgerEntry ledger = RequestLedger.Load(ledgerDirectory, requestId);
-            ActionResult result = new ActionResult
-            {
-                RequestId = requestId,
-                Action = ledger?.Action ?? "unknown",
-                Disposition = ledger?.State == "executing" ? "uncertain" : "failed",
-                Reason = ledger?.State == "executing"
-                    ? "interrupted_after_native_execution_started"
-                    : "interrupted_before_native_execution"
-            };
-            if (ledger != null)
-            {
-                ledger.State = "terminal";
-                ledger.Disposition = result.Disposition;
-                ledger.Reason = result.Reason;
-                RequestLedger.Save(ledgerDirectory, ledger);
-            }
-            WriteActionResult(resultDirectory, result);
-            ArchiveAction(files[index], archiveDirectory);
-        }
-    }
-
     private static void MarkExecuting(
         RequestLedgerEntry ledger,
         string ledgerDirectory)
@@ -226,29 +261,20 @@ public partial class Main
         RequestLedger.Save(ledgerDirectory, ledger);
     }
 
-    private static void WriteActionResult(string directory, ActionResult result)
+    private static void WriteActionResult(string path, ActionResult result)
     {
-        if (string.IsNullOrWhiteSpace(result.RequestId)) return;
-        Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, result.RequestId + ".json");
         if (File.Exists(path)) return;
-        string temporary = path + ".tmp";
-        using (FileStream stream = File.Create(temporary))
-        {
-            new DataContractJsonSerializer(typeof(ActionResult)).WriteObject(stream, result);
-            stream.Flush(true);
-        }
-        File.Move(temporary, path);
+        AtomicFile.Write(path, stream =>
+            new DataContractJsonSerializer(typeof(ActionResult)).WriteObject(stream, result),
+            durable: true, replace: false);
     }
 
-    private static void ArchiveAction(string path, string directory)
+    private void ArchiveAction(string path, string destination)
     {
-        try
-        {
-            Directory.CreateDirectory(directory);
-            string destination = Path.Combine(directory, Path.GetFileName(path));
-            if (!File.Exists(destination)) File.Move(path, destination);
-        }
-        catch (IOException) { }
+        Directory.CreateDirectory(ArchiveDirectory);
+        if (File.Exists(destination))
+            destination = Path.Combine(ArchiveDirectory,
+                Path.GetFileNameWithoutExtension(path) + "." + Guid.NewGuid().ToString("N") + ".json");
+        File.Move(path, destination);
     }
 }

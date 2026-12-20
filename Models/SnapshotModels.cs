@@ -22,24 +22,43 @@ internal sealed class GameSnapshot
     [DataMember(Name = "available_actions", Order = 14)] public List<string> AvailableActions = new List<string>();
     [DataMember(Name = "relevant_machines", Order = 15)] public List<MachineSnapshot> RelevantMachines = new List<MachineSnapshot>();
     [DataMember(Name = "tutorial", Order = 16, EmitDefaultValue = false)] public TutorialSnapshot Tutorial;
+    [DataMember(Name = "objectives", Order = 17)] public List<ObjectiveSnapshot> Objectives = new List<ObjectiveSnapshot>();
+    [DataMember(Name = "save_id", Order = 18, EmitDefaultValue = false)] public string SaveId;
+    [DataMember(Name = "episode_id", Order = 19, EmitDefaultValue = false)] public string EpisodeId;
+    [DataMember(Name = "training_config_id", Order = 20, EmitDefaultValue = false)] public string TrainingConfigId;
+    [DataMember(Name = "simulation_seconds", Order = 21)] public double? SimulationSeconds;
+    [DataMember(Name = "world_building_count", Order = 22)] public int? WorldBuildingCount;
+    [DataMember(Name = "world_factory_building_count", Order = 23)] public int? WorldFactoryBuildingCount;
 }
 
 [DataContract]
 internal sealed class ObjectiveSnapshot
 {
+    // Shapez 1.3 uses UInt64 for both research costs and stored quantities.
+    // Keep the existing integer contract and leave unrepresentable counts unknown.
+    internal static int? ReadCount(object amount) => amount switch
+    {
+        ulong n when n <= int.MaxValue => (int)n,
+        long n when n >= 0 && n <= int.MaxValue => (int)n,
+        uint n when n <= int.MaxValue => (int)n,
+        int n when n >= 0 => n,
+        _ => null
+    };
+
     [DataMember(Name = "identifier", Order = 1)] public string Identifier;
     [DataMember(Name = "target_shape", Order = 2)] public string TargetShape;
-    [DataMember(Name = "current", Order = 3)] public int Current;
+    [DataMember(Name = "current", Order = 3)] public int? Current;
     [DataMember(Name = "required", Order = 4)] public int Required;
     [DataMember(Name = "destination", Order = 5)] public string Destination;
+    [DataMember(Name = "completed", Order = 6)] public bool? Completed;
 }
 
 [DataContract]
 internal sealed class Coordinate
 {
-    [DataMember(Name = "x", Order = 1)] public int X;
-    [DataMember(Name = "y", Order = 2)] public int Y;
-    [DataMember(Name = "z", Order = 3)] public int Z;
+    [DataMember(Name = "x", Order = 1, IsRequired = true)] public int X;
+    [DataMember(Name = "y", Order = 2, IsRequired = true)] public int Y;
+    [DataMember(Name = "z", Order = 3, IsRequired = true)] public int Z;
 
     public string Key => X + ":" + Y + ":" + Z;
 
@@ -63,6 +82,11 @@ internal sealed class TileSnapshot
 
     public static bool IsExtractorPlaceable(string resourceShape, bool occupied) =>
         !string.IsNullOrWhiteSpace(resourceShape) && !occupied;
+
+    internal bool IsPlaceableExtractorAt(Coordinate coordinate) =>
+        coordinate != null && Coordinate != null && Coordinate.Key == coordinate.Key &&
+        ExtractorPlaceable && !string.IsNullOrWhiteSpace(ResourceShape) &&
+        string.IsNullOrWhiteSpace(BuildingKind);
 }
 
 [DataContract]
@@ -132,6 +156,7 @@ internal sealed class MachineSnapshot
     [DataMember(Name = "operation", Order = 7)] public string Operation;
     [DataMember(Name = "connectors", Order = 8)] public List<MachineConnectorSnapshot> Connectors = new List<MachineConnectorSnapshot>();
     [DataMember(Name = "instances", Order = 9)] public List<MachineInstanceSnapshot> Instances = new List<MachineInstanceSnapshot>();
+    [DataMember(Name = "footprint", Order = 10)] public List<Coordinate> Footprint = new List<Coordinate>();
 }
 
 [DataContract]
@@ -162,6 +187,16 @@ internal static class ObjectiveRegionPolicy
     // The current Stacker needs one elevated input route. Floor 2 Vortex slots remain factual
     // connector facts, but do not justify exporting the entire hub's third-floor tile plane.
     internal static readonly int[] AdditionalVortexFloors = { 1 };
+
+    internal static bool IncludesExistingMachine(string kind) =>
+        kind == "stacker" || kind == "half_destroyer";
+
+    // A move or rotation can change the island, footprint or connector tiles to export.
+    internal static string MachinePlacementKey(
+        string kind, string definition, string island, int x, int y, int z, string rotation) =>
+        IncludesExistingMachine(kind)
+            ? island + ":" + definition + ":" + x + ":" + y + ":" + z + ":" + rotation
+            : null;
 }
 
 [DataContract]

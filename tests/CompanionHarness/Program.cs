@@ -4,9 +4,12 @@ using mapproj;
 if (args.Length != 1)
 {
     Console.Error.WriteLine(
-        "usage: CompanionHarness request|snapshot|objective|extractor|transition|machine|compound-shape|route|notch-route|same-floor-anchor|floor-rise|floor-descent|bounded-snapshot");
+        "usage: CompanionHarness request|snapshot|objective|multiple-objectives|extractor|transition|machine|half-destroyer|half-destroyer-placement|compound-shape|route|notch-route|same-floor-anchor|floor-rise|floor-descent|bounded-snapshot|active-objective-region|training|publication|actions");
     return 2;
 }
+
+if (args[0] == "publication" || args[0] == "actions") { FileConformance.Run(args[0]); return 0; }
+if (args[0] == "training") { TrainingConformance.Run(); return 0; }
 
 if (args[0] == "request")
 {
@@ -94,6 +97,14 @@ if (args[0] == "snapshot")
 
 if (args[0] == "objective")
 {
+    if (ObjectiveSnapshot.ReadCount(10UL) != 10 || ObjectiveSnapshot.ReadCount(0UL) != 0 ||
+        ObjectiveSnapshot.ReadCount((ulong)int.MaxValue) != int.MaxValue ||
+        ObjectiveSnapshot.ReadCount((ulong)int.MaxValue + 1) != null ||
+        ObjectiveSnapshot.ReadCount(ulong.MaxValue) != null || ObjectiveSnapshot.ReadCount(null) != null ||
+        ObjectiveSnapshot.ReadCount(2L) != 2 || ObjectiveSnapshot.ReadCount(3U) != 3 ||
+        ObjectiveSnapshot.ReadCount(4) != 4 || ObjectiveSnapshot.ReadCount(-1L) != null)
+        throw new Exception("Unexpected native research quantity");
+
     GameSnapshot snapshot = new GameSnapshot
     {
         GameAvailable = true,
@@ -120,13 +131,76 @@ if (args[0] == "objective")
     return 0;
 }
 
+if (args[0] == "multiple-objectives")
+{
+    GameSnapshot snapshot = new GameSnapshot
+    {
+        GameAvailable = true,
+        Objectives = new List<ObjectiveSnapshot>
+        {
+            new ObjectiveSnapshot
+            {
+                Identifier = "MS2_ClassicOnboarding:line:0",
+                TargetShape = "RuRuRuRu",
+                Current = 0,
+                Required = 60,
+                Destination = "Vortex"
+            },
+            new ObjectiveSnapshot
+            {
+                Identifier = "MS2_ClassicOnboarding:line:1",
+                TargetShape = "RrRr----:CuCu----",
+                Current = 0,
+                Required = 120,
+                Destination = "Vortex"
+            }
+        }
+    };
+    string json = SnapshotJson.Serialise(snapshot);
+    if (json.Contains("\"objective\":", StringComparison.Ordinal) ||
+        !json.Contains("\"objectives\":[", StringComparison.Ordinal) ||
+        !json.Contains("\"identifier\":\"MS2_ClassicOnboarding:line:0\"", StringComparison.Ordinal) ||
+        !json.Contains("\"identifier\":\"MS2_ClassicOnboarding:line:1\"", StringComparison.Ordinal))
+    {
+        Console.Error.WriteLine("multiple active objectives were not preserved");
+        return 1;
+    }
+    Console.WriteLine("multiple active objective serialisation: passed");
+    return 0;
+}
+
 if (args[0] == "extractor")
 {
+    GameSnapshot snapshot = new GameSnapshot
+    {
+        Tiles = new List<TileSnapshot>
+        {
+            new TileSnapshot
+            {
+                Coordinate = Coordinate.At(2, 3, 0),
+                ResourceShape = "RrRrRrRr",
+                ExtractorPlaceable = true
+            },
+            new TileSnapshot
+            {
+                Coordinate = Coordinate.At(3, 3, 0),
+                ResourceShape = "RrRrRrRr",
+                BuildingKind = "mini_miner",
+                ExtractorPlaceable = false
+            }
+        }
+    };
     if (!TileSnapshot.IsExtractorPlaceable("RrRrRrRr", false) ||
         TileSnapshot.IsExtractorPlaceable("RrRrRrRr", true) ||
-        TileSnapshot.IsExtractorPlaceable(null, false))
+        TileSnapshot.IsExtractorPlaceable(null, false) ||
+        !snapshot.Tiles.Exists(item =>
+            item.IsPlaceableExtractorAt(Coordinate.At(2, 3, 0))) ||
+        snapshot.Tiles.Exists(item =>
+            item.IsPlaceableExtractorAt(Coordinate.At(3, 3, 0))) ||
+        snapshot.Tiles.Exists(item =>
+            item.IsPlaceableExtractorAt(Coordinate.At(4, 3, 0))))
     {
-        Console.Error.WriteLine("extractor-placeable facts were derived incorrectly");
+        Console.Error.WriteLine("extractor-placeable facts or action authority diverged");
         return 1;
     }
     Console.WriteLine("extractor-placeable facts: passed");
@@ -296,6 +370,71 @@ if (args[0] == "compound-shape")
     return 0;
 }
 
+if (args[0] == "half-destroyer")
+{
+    GameSnapshot snapshot = new GameSnapshot
+    {
+        GameAvailable = true,
+        RelevantMachines = new List<MachineSnapshot>
+        {
+            new MachineSnapshot
+            {
+                Kind = "half_destroyer",
+                Available = true,
+                Definition = "CutterHalfVariant",
+                PlacementInitiator = "HalfDestroyerPlacementInitiator",
+                ToolbarSlot = 5,
+                Operation = "remove_west_half",
+                Footprint = new List<Coordinate> { Coordinate.At(0, 0, 0) },
+                Connectors = new List<MachineConnectorSnapshot>
+                {
+                    new MachineConnectorSnapshot
+                    {
+                        Kind = "input", Index = 0, Coordinate = Coordinate.At(0, 0, 0),
+                        Direction = "West", Role = "input", Floor = 0
+                    },
+                    new MachineConnectorSnapshot
+                    {
+                        Kind = "output", Index = 0, Coordinate = Coordinate.At(0, 0, 0),
+                        Direction = "East", Role = "output", Floor = 0
+                    }
+                }
+            }
+        },
+        AvailableActions = new List<string> { "place_half_destroyer" }
+    };
+    string json = SnapshotJson.Serialise(snapshot);
+    if (!json.Contains("\"operation\":\"remove_west_half\"", StringComparison.Ordinal) ||
+        !json.Contains("\"placement_initiator\":\"HalfDestroyerPlacementInitiator\"", StringComparison.Ordinal) ||
+        !json.Contains("\"footprint\":[{\"x\":0,\"y\":0,\"z\":0}]", StringComparison.Ordinal) ||
+        !json.Contains("\"available_actions\":[\"place_half_destroyer\"]", StringComparison.Ordinal))
+    {
+        Console.Error.WriteLine("Half Destroyer facts were not serialised");
+        return 1;
+    }
+    Console.WriteLine("Half Destroyer connector and footprint facts: passed");
+    return 0;
+}
+
+if (args[0] == "half-destroyer-placement")
+{
+    ActionRequestValidator.Validate(new ActionRequest
+    {
+        SchemaVersion = "orielle.shapez2.action.1",
+        RequestId = "action-half-destroyer-test",
+        Action = "place_half_destroyer",
+        SourceRevision = "shapez2:test",
+        ExpiresAt = "2030-01-01T00:00:00.000000Z",
+        Parameters = new ActionParameters
+        {
+            Coordinate = Coordinate.At(4, 5, 0),
+            Orientation = "RotateCW"
+        }
+    });
+    Console.WriteLine("Half Destroyer placement envelope: passed");
+    return 0;
+}
+
 if (args[0] == "same-floor-anchor")
 {
     ActionParameters parameters = new ActionParameters
@@ -444,6 +583,32 @@ if (args[0] == "bounded-snapshot")
         return 1;
     }
     Console.WriteLine("bounded snapshot floors: passed (ground plus required upper floor)");
+    return 0;
+}
+
+if (args[0] == "active-objective-region")
+{
+    string Placement(string kind, int x = 0, int y = 0, int z = 0, string rotation = "NoRotate",
+        string island = "hub", string definition = "default") =>
+        ObjectiveRegionPolicy.MachinePlacementKey(kind, definition, island, x, y, z, rotation);
+    if (Placement("cutter") != null || Placement("conveyor") != null)
+    {
+        Console.Error.WriteLine("unrelated building invalidated the active objective region");
+        return 1;
+    }
+    foreach (string kind in new[] { "stacker", "half_destroyer" })
+    {
+        string original = Placement(kind);
+        if (original == null || original != Placement(kind) ||
+            original == Placement(kind, x: 1) || original == Placement(kind, y: 1) ||
+            original == Placement(kind, z: 1) || original == Placement(kind, rotation: "RotateCW") ||
+            original == Placement(kind, island: "source") || original == Placement(kind, definition: "other"))
+        {
+            Console.Error.WriteLine("stale or unstable region key for " + kind);
+            return 1;
+        }
+    }
+    Console.WriteLine("active-objective region machine policy: passed");
     return 0;
 }
 

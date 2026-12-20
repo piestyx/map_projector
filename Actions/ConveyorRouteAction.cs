@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using Game.Core.Coordinates;
 using Game.Core.Map.Simulation;
 using Game.Placement.Data;
@@ -102,17 +101,13 @@ public partial class Main
                         definitions,
                         building.Descriptor.Definition?.Id.Name) || !placeable)
                     return Rejected(result, "conveyor_candidate_mismatch");
+                if (!TrainingFootprintAllowed(building.Descriptor.Definition, building.Descriptor.Transform))
+                    return Rejected(result, "outside_training_region");
                 result.AffectedCoordinates.Add(Coordinate.At(position.x, position.y, position.z));
             }
-            if (!CreatorControl.IsRunning(LegacyBridgeRoot, out string controlReason))
-                return Rejected(result, controlReason);
-            MethodInfo execute = runnerValue.GetType().GetMethod(
-                "ExecutePlacementAction",
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (execute == null) return Rejected(result, "native_execution_unavailable");
-            SetBoolPropertyRequired(inputValue, "Confirmed", true);
-            MarkExecuting(ledger, ledgerDirectory);
-            execute.Invoke(runnerValue, null);
+            if (!CanExecute(request, result)) return result;
+            if (!TrySchedulePlacement(runnerValue, inputValue, ledger, ledgerDirectory, result))
+                return result;
             result.Disposition = "completed";
             result.Reason = "native_conveyor_action_scheduled";
             result.AffectedEntityCount = buildings.Count;

@@ -14,8 +14,47 @@ namespace mapproj;
 public partial class Main
 {
     private const string MiniMinerInitiatorId = "ExtractorPlacementInitiator";
+    private const string HalfDestroyerInitiatorId = "HalfDestroyerPlacementInitiator";
     private const string ConveyorInitiatorId = "ConveyorPathPlacementInitiator";
     private const string ExpectedPlacementDataType = "Game.Placement.Data.OverlappingPlacementData";
+
+    private static bool TrySchedulePlacement(
+        object runner, object input, RequestLedgerEntry ledger, string ledgerDirectory, ActionResult result)
+    {
+        MethodInfo execute = runner.GetType().GetMethod(
+            "ExecutePlacementAction", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null, Type.EmptyTypes, null);
+        if (execute == null ||
+            !(TryGetPropertyValue(runner, "OnExecuteValidPlacement") is Core.Events.IEvent valid))
+        {
+            Rejected(result, "native_execution_unavailable");
+            return false;
+        }
+
+        // The runner returns an action even if scheduling fails. Only the synchronous
+        // valid-placement event confirms both a valid candidate and a successful schedule.
+        bool scheduled = false;
+        void Accepted() => scheduled = true;
+        valid.Register(Accepted);
+        try
+        {
+            SetBoolPropertyRequired(input, "Confirmed", true);
+            MarkExecuting(ledger, ledgerDirectory);
+            object action = execute.Invoke(runner, null);
+            if (scheduled) return true;
+            if (action == null) Rejected(result, "native_placement_not_scheduled");
+            else
+            {
+                result.Disposition = "uncertain";
+                result.Reason = "native_placement_not_confirmed";
+            }
+            return false;
+        }
+        finally
+        {
+            valid.TryUnregister(Accepted);
+        }
+    }
 
     private static bool IsExpectedModularPlacer(IEntityPlacer placer) =>
         placer?.GetType().FullName?.StartsWith(
@@ -26,7 +65,7 @@ public partial class Main
             ExpectedPlacementDataType,
             StringComparison.Ordinal);
 
-    private static bool TryResolveExtractorDefinitionGroup(
+    private static bool TryResolveBuildingDefinitionGroup(
         IEntityPlacer placer,
         out IBuildingDefinitionGroup group,
         out IBuildingDefinition representingDefinition)
@@ -55,7 +94,7 @@ public partial class Main
     private static object ExtractPlacementInput(PlacementInputHolder holder) =>
         TryGetFieldValueRecursive(holder, "Input");
 
-    private static bool IsExpectedExtractorInput(object input)
+    private static bool IsExpectedSingleBuildingInput(object input)
     {
         Type type = input?.GetType();
         if (type == null || !type.IsGenericType ||
@@ -67,7 +106,7 @@ public partial class Main
                arguments[2].FullName == "Game.Core.Coordinates.GlobalTilePivot";
     }
 
-    private static void PopulateExtractorInput(
+    private static void PopulateSingleBuildingInput(
         object input,
         GlobalTileCoordinate coordinate,
         GridRotation rotation)

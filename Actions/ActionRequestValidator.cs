@@ -15,7 +15,7 @@ internal static class ActionRequestValidator
 
     public static void Validate(ActionRequest request)
     {
-        if (request == null || request.SchemaVersion != "orielle.shapez2.action.1" ||
+        if (request == null || (request.SchemaVersion != "orielle.shapez2.action.1" && request.SchemaVersion != "orielle.shapez2.action.2") ||
             !RequestId.IsMatch(request.RequestId ?? string.Empty) ||
             string.IsNullOrWhiteSpace(request.SourceRevision) ||
             request.Parameters == null)
@@ -26,10 +26,15 @@ internal static class ActionRequestValidator
                 DateTimeStyles.AdjustToUniversal,
                 out _))
             throw new FormatException("invalid action expiry");
+        if (request.SchemaVersion == "orielle.shapez2.action.2" &&
+            (string.IsNullOrWhiteSpace(request.GameInstanceId) || string.IsNullOrWhiteSpace(request.EpisodeId) ||
+             string.IsNullOrWhiteSpace(request.SaveId) || string.IsNullOrWhiteSpace(request.TrainingConfigId)))
+            throw new FormatException("training action identity is required");
         switch (request.Action)
         {
             case "place_mini_miner":
-                ValidateMiniMiner(request.Parameters);
+            case "place_half_destroyer":
+                ValidateSingleBuilding(request.Parameters);
                 break;
             case "place_conveyor_route":
                 ValidateConveyor(request.Parameters, false);
@@ -45,20 +50,20 @@ internal static class ActionRequestValidator
         }
     }
 
-    private static void ValidateMiniMiner(ActionParameters parameters)
+    private static void ValidateSingleBuilding(ActionParameters parameters)
     {
         ValidateCoordinate(parameters.Coordinate);
         if (!IsOrientation(parameters.Orientation) || parameters.Route != null ||
             parameters.FloorTransitions != null || parameters.RouteControls != null ||
             parameters.ExpectedDefinition != null)
-            throw new FormatException("invalid Mini-Miner parameters");
+            throw new FormatException("invalid single-building parameters");
     }
 
     private static void ValidateConveyor(ActionParameters parameters, bool elevated)
     {
         if (parameters.Coordinate != null || parameters.Orientation != null ||
             parameters.ExpectedDefinition != null || parameters.Route == null ||
-            parameters.Route.Count < 2 || parameters.Route.Count > 512 ||
+            parameters.Route.Count < 2 || parameters.Route.Count > 512 || parameters.Route.Contains(null) ||
             !IsDirection(parameters.StartDirection) || !IsDirection(parameters.EndDirection))
             throw new FormatException("invalid conveyor parameters");
         IReadOnlyList<FloorTransitionAction> transitions =

@@ -12,5 +12,11 @@
     <Compile Include="../../Observation/SnapshotJson.cs" Link="SnapshotJson.cs" />
     <Compile Include="../../Actions/ActionRequestValidator.cs" Link="ActionRequestValidator.cs" />
     <Compile Include="../../Actions/ConveyorRouteEncoding.cs" Link="ConveyorRouteEncoding.cs" />
+    <Compile Include="../../Control/TrainingBoundary.cs" Link="TrainingBoundary.cs" />
+    <Compile Include="../../Control/CreatorControl.cs" Link="CreatorControl.cs" />
+    <Compile Include="../../Control/AtomicFile.cs" Link="AtomicFile.cs" />
+    <Compile Include="../../Control/RequestLedger.cs" Link="RequestLedger.cs" />
+    <Compile Include="../../Actions/ActionReader.cs" Link="ActionReader.cs" />
+    <Compile Include="../../Actions/ActionExecutor.cs" Link="ActionExecutor.cs" />
   </ItemGroup>
 </Project>

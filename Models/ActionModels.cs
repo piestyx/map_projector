@@ -12,6 +12,10 @@ internal sealed class ActionRequest
     [DataMember(Name = "source_revision", Order = 4, IsRequired = true)] public string SourceRevision;
     [DataMember(Name = "expires_at", Order = 5, IsRequired = true)] public string ExpiresAt;
     [DataMember(Name = "parameters", Order = 6, IsRequired = true)] public ActionParameters Parameters;
+    [DataMember(Name = "game_instance_id", Order = 7)] public string GameInstanceId;
+    [DataMember(Name = "episode_id", Order = 8)] public string EpisodeId;
+    [DataMember(Name = "save_id", Order = 9)] public string SaveId;
+    [DataMember(Name = "training_config_id", Order = 10)] public string TrainingConfigId;
 }
 
 [DataContract]
@@ -52,6 +56,8 @@ internal sealed class ActionResult
     [DataMember(Name = "reason", Order = 4)] public string Reason;
     [DataMember(Name = "affected_entity_count", Order = 5)] public int AffectedEntityCount;
     [DataMember(Name = "affected_coordinates", Order = 6)] public List<Coordinate> AffectedCoordinates = new List<Coordinate>();
+    [DataMember(Name = "game_instance_id", Order = 7)] public string GameInstanceId;
+    [DataMember(Name = "episode_id", Order = 8)] public string EpisodeId;
 }
 
 [DataContract]
@@ -64,6 +70,8 @@ internal sealed class RequestLedgerEntry
     [DataMember(Name = "disposition", Order = 5, EmitDefaultValue = false)] public string Disposition;
     [DataMember(Name = "reason", Order = 6, EmitDefaultValue = false)] public string Reason;
     [DataMember(Name = "updated_at", Order = 7)] public string UpdatedAt;
+    // Older ledgers only stored disposition and reason. Keep the full outcome for recovery.
+    [DataMember(Name = "result", Order = 8, EmitDefaultValue = false)] public ActionResult Result;
 }
 
 internal sealed class RuntimeState

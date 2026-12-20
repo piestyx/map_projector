@@ -2,10 +2,12 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
 using System.Text;
 using Game.Core.Coordinates;
 using Game.Core.Map.Simulation;
+using ShapezShifter.Kit;
 
 namespace mapproj;
 
@@ -30,22 +32,48 @@ public partial class Main
         if (!runtime.GameAvailable || !(TryGetCurrentMapHandle() is IMapModel map))
             return snapshot;
 
-        snapshot.Objective = ReadObjective();
-        if (snapshot.Objective == null ||
-            !TryGetIntProperty(map, "MaxBuildingLayer", out int maxBuildingLayer)) return snapshot;
+        object liveSession = TryGetCurrentSubOrchestrator();
+        snapshot.SaveId = TryGetPropertyValue(TryGetFieldValueRecursive(liveSession, "Savegame"), "InternalUuid") as string;
+        snapshot.SimulationSeconds = ReadSimulationSeconds(liveSession);
+        string trainingPath = Path.Combine(InterfaceRoot, "training.json");
+        if (File.Exists(trainingPath)) return ReadTrainingSnapshot(snapshot, map, trainingPath);
+        snapshot.Objectives = ReadObjectives();
+        if (snapshot.Objectives.Count == 0)
+        {
+            Logger.Warning?.Log(
+                "map_projector snapshot unavailable: active delivery objective could not be read");
+            return UnavailableSnapshot(snapshot);
+        }
+        // The legacy singular field is factual only when exactly one objective is active.
+        // Python receives the complete list and owns any choice between simultaneous lines.
+        snapshot.Objective = snapshot.Objectives.Count == 1 ? snapshot.Objectives[0] : null;
+        if (!TryGetIntProperty(map, "MaxBuildingLayer", out int maxBuildingLayer))
+        {
+            Logger.Warning?.Log(
+                "map_projector snapshot unavailable: map building-layer limit could not be read");
+            return UnavailableSnapshot(snapshot);
+        }
         snapshot.RelevantMachines = ReadRelevantMachines();
+        // Reuse the instance scan for the export bounds and the dynamic connector facts.
+        var placedMachines = new List<(string Kind, BuildingModel Building)>();
+        foreach (BuildingModel building in map.Buildings)
+        {
+            string kind = RelevantMachineKind(building.Definition?.Id.Name);
+            if (kind != null) placedMachines.Add((kind, building));
+        }
         string topologyKey = StaticTopologyKey(
             runtime.GameInstanceId,
-            snapshot.Objective.TargetShape,
+            snapshot.Objectives,
             maxBuildingLayer,
             map,
-            snapshot.RelevantMachines);
+            snapshot.RelevantMachines,
+            placedMachines);
         if (CachedTopology == null || CachedTopology.Key != topologyKey)
         {
             CachedTopology = BuildStaticTopology(
                 topologyKey,
                 map,
-                snapshot.Objective,
+                snapshot.Objectives,
                 maxBuildingLayer);
             StaticTopologyRebuildCount++;
             Logger.Info?.Log(
@@ -62,25 +90,47 @@ public partial class Main
             CachedTopology.RelevantIslands,
             snapshot.PlacedBuildings,
             snapshot.BeltPaths);
-        PopulateMachineInstances(snapshot.RelevantMachines, map, occupants);
-        snapshot.AvailableActions = ReadAvailableActions(map);
+        PopulateMachineInstances(snapshot.RelevantMachines, placedMachines, occupants);
+        snapshot.AvailableActions = ReadAvailableActions(map, snapshot.RelevantMachines);
+        if (snapshot.Tiles.Count == 0 || snapshot.VortexInputs.Count == 0)
+        {
+            Logger.Warning?.Log(
+                "map_projector snapshot unavailable: objective region has " +
+                snapshot.Tiles.Count + " tiles and " + snapshot.VortexInputs.Count +
+                " Vortex inputs");
+            return UnavailableSnapshot(snapshot);
+        }
         return snapshot;
     }
+
+    private static GameSnapshot UnavailableSnapshot(GameSnapshot source) =>
+        new GameSnapshot
+        {
+            ExportTick = source.ExportTick,
+            ExportedAt = source.ExportedAt,
+            GameAvailable = false
+        };
 
     private StaticTopologyCache BuildStaticTopology(
         string key,
         IMapModel map,
-        ObjectiveSnapshot objective,
+        IReadOnlyList<ObjectiveSnapshot> objectives,
         int maxBuildingLayer)
     {
         List<VortexInputSnapshot> vortexInputs = ReadVortexInputs(
             map, out HashSet<string> vortexIslandIds);
         List<ResourceTile> resourceTiles = new List<ResourceTile>();
         HashSet<string> resourceIslandIds = new HashSet<string>(StringComparer.Ordinal);
-        string[] sourceShapes = ObjectiveLayerShapes(objective.TargetShape);
-        for (int index = 0; index < sourceShapes.Length; index++)
+        HashSet<string> sourceShapes = new HashSet<string>(StringComparer.Ordinal);
+        for (int objectiveIndex = 0; objectiveIndex < objectives.Count; objectiveIndex++)
+        {
+            string[] layers = ObjectiveLayerShapes(objectives[objectiveIndex].TargetShape);
+            for (int layerIndex = 0; layerIndex < layers.Length; layerIndex++)
+                sourceShapes.Add(layers[layerIndex]);
+        }
+        foreach (string sourceShape in sourceShapes)
             resourceTiles.AddRange(ReadResourceTiles(
-                map, sourceShapes[index], resourceIslandIds));
+                map, sourceShape, resourceIslandIds));
         HashSet<string> resourceCoordinates = new HashSet<string>(StringComparer.Ordinal);
         Dictionary<string, string> resourceShapes = new Dictionary<string, string>(
             StringComparer.Ordinal);
@@ -125,14 +175,18 @@ public partial class Main
 
     private static string StaticTopologyKey(
         string gameInstanceId,
-        string targetShape,
+        IReadOnlyList<ObjectiveSnapshot> objectives,
         int maxBuildingLayer,
         IMapModel map,
-        IReadOnlyList<MachineSnapshot> machines)
+        IReadOnlyList<MachineSnapshot> machines,
+        IReadOnlyList<(string Kind, BuildingModel Building)> placedMachines)
     {
         StringBuilder result = new StringBuilder();
-        result.Append(gameInstanceId).Append('|').Append(targetShape).Append('|')
-            .Append(maxBuildingLayer);
+        result.Append(gameInstanceId).Append('|').Append(maxBuildingLayer);
+        result.Append("|vortex:").Append(GameHelper.Core?.HubObserver?.HubSlots?.InputSlots?.Count);
+        for (int index = 0; index < objectives.Count; index++)
+            result.Append("|objective:").Append(objectives[index].Identifier).Append(':')
+                .Append(objectives[index].TargetShape);
         List<string> islands = new List<string>();
         foreach (IslandModel island in map.Islands) islands.Add(StableIslandId(island));
         islands.Sort(StringComparer.Ordinal);
@@ -141,6 +195,18 @@ public partial class Main
         for (int index = 0; index < machines.Count; index++)
             result.Append("|machine:").Append(machines[index].Kind).Append(':')
                 .Append(machines[index].Available).Append(':').Append(machines[index].Definition);
+        List<string> placements = new List<string>();
+        foreach (var (kind, building) in placedMachines)
+        {
+            GlobalTileTransform transform = building.Transform;
+            GlobalTileCoordinate position = transform.Position;
+            string key = ObjectiveRegionPolicy.MachinePlacementKey(
+                kind, building.Definition.Id.Name, StableIslandId(building.Island),
+                position.x, position.y, position.z, transform.Rotation.ToString());
+            if (key != null) placements.Add(key);
+        }
+        placements.Sort(StringComparer.Ordinal);
+        foreach (string placement in placements) result.Append("|placed:").Append(placement);
         return result.ToString();
     }
 
@@ -230,8 +296,9 @@ public partial class Main
         return result;
     }
 
-    private ObjectiveSnapshot ReadObjective()
+    private List<ObjectiveSnapshot> ReadObjectives()
     {
+        List<ObjectiveSnapshot> result = new List<ObjectiveSnapshot>();
         object research = TryGetResearchManager();
         object levelManager = TryGetFieldValueRecursive(research, "LevelManager") ??
                               TryGetPropertyValue(research, "LevelManager");
@@ -239,18 +306,39 @@ public partial class Main
                               TryGetPropertyValue(levelManager, "CurrentLevel");
         if (currentLevel == null ||
             !((TryGetFieldValueRecursive(currentLevel, "Lines") ??
-               TryGetPropertyValue(currentLevel, "Lines")) is IEnumerable lines)) return null;
+               TryGetPropertyValue(currentLevel, "Lines")) is IEnumerable lines))
+        {
+            Logger.Warning?.Log(
+                "map_projector objective read failed: current milestone or lines unavailable");
+            return result;
+        }
         MethodInfo indicesMethod = levelManager.GetType().GetMethod(
             "ComputeLevelLineCostIndices",
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
         if (!(indicesMethod?.Invoke(levelManager, new[] { currentLevel }) is IEnumerable active))
-            return null;
+        {
+            Logger.Warning?.Log(
+                "map_projector objective read failed: active cost indices unavailable");
+            return result;
+        }
         List<object> levelLines = new List<object>();
         foreach (object line in lines) levelLines.Add(line);
         List<int> indices = new List<int>();
         foreach (object index in active) indices.Add(Convert.ToInt32(index));
-        if (levelLines.Count != indices.Count) return null;
-        object shapeCost = null;
+        if (levelLines.Count != indices.Count)
+        {
+            Logger.Warning?.Log(
+                "map_projector objective read failed: milestone lines=" + levelLines.Count +
+                ", active cost indices=" + indices.Count);
+            return result;
+        }
+        string levelId = (TryGetFieldValueRecursive(currentLevel, "Id") ??
+                          TryGetPropertyValue(currentLevel, "Id"))?.ToString() ??
+                         "shape-delivery";
+        object shapeIdManager = TryGetFieldValueRecursive(research, "ShapeIdManager") ??
+                                TryGetPropertyValue(research, "ShapeIdManager");
+        object shapeStorage = TryGetFieldValueRecursive(research, "ShapeStorage") ??
+                              TryGetPropertyValue(research, "ShapeStorage");
         for (int index = 0; index < levelLines.Count; index++)
         {
             int costIndex = indices[index];
@@ -260,53 +348,36 @@ public partial class Main
                 continue;
             object candidate = costs[costIndex];
             if (candidate?.GetType().Name != "ResearchCostShapes") continue;
-            if (shapeCost != null) return null;
-            shapeCost = candidate;
-        }
-        string shape = (TryGetFieldValueRecursive(shapeCost, "ShapeHash") ??
-                        TryGetPropertyValue(shapeCost, "ShapeHash")) as string;
-        if (string.IsNullOrWhiteSpace(shape) ||
-            !TryGetIntMember(shapeCost, "Amount", out int required)) return null;
-        object shapeIdManager = TryGetFieldValueRecursive(research, "ShapeIdManager") ??
-                               TryGetPropertyValue(research, "ShapeIdManager");
-        object shapeStorage = TryGetFieldValueRecursive(research, "ShapeStorage") ??
-                              TryGetPropertyValue(research, "ShapeStorage");
-        MethodInfo resolve = shapeIdManager?.GetType().GetMethod("Resolve", new[] { typeof(string) });
-        object shapeId = resolve?.Invoke(shapeIdManager, new object[] { shape });
-        MethodInfo amountMethod = FindSingleArgumentMethod(shapeStorage, "GetAmount", shapeId?.GetType());
-        object amount = shapeId == null ? null : amountMethod?.Invoke(shapeStorage, new[] { shapeId });
-        return new ObjectiveSnapshot
-        {
-            Identifier = (TryGetFieldValueRecursive(currentLevel, "Id") ??
-                          TryGetPropertyValue(currentLevel, "Id"))?.ToString() ?? "shape-delivery",
-            TargetShape = shape,
-            Current = amount == null ? 0 : Convert.ToInt32(amount),
-            Required = required,
-            Destination = "Vortex"
-        };
-    }
-
-    private static bool TryGetIntMember(object target, string name, out int value)
-    {
-        value = 0;
-        object raw = TryGetFieldValueRecursive(target, name) ??
-                     TryGetPropertyValue(target, name);
-        try
-        {
-            if (raw is int integer) { value = integer; return true; }
-            if (raw is uint unsigned && unsigned <= int.MaxValue)
+            string shape = (TryGetFieldValueRecursive(candidate, "ShapeHash") ??
+                            TryGetPropertyValue(candidate, "ShapeHash")) as string;
+            if (string.IsNullOrWhiteSpace(shape) ||
+                !(ObjectiveSnapshot.ReadCount(TryGetFieldValueRecursive(candidate, "Amount") ??
+                                              TryGetPropertyValue(candidate, "Amount")) is int required))
             {
-                value = (int)unsigned;
-                return true;
+                Logger.Warning?.Log(
+                    "map_projector objective read skipped an unreadable active shape cost");
+                continue;
             }
-            if (raw is long wide && wide >= int.MinValue && wide <= int.MaxValue)
+            MethodInfo resolve = shapeIdManager?.GetType().GetMethod(
+                "Resolve", new[] { typeof(string) });
+            object shapeId = resolve?.Invoke(shapeIdManager, new object[] { shape });
+            MethodInfo amountMethod = FindSingleArgumentMethod(
+                shapeStorage, "GetAmount", shapeId?.GetType());
+            object amount = shapeId == null
+                ? null
+                : amountMethod?.Invoke(shapeStorage, new[] { shapeId });
+            // Native shape costs have no identifier of their own. Bind each factual cost to
+            // its milestone and stable native line index without choosing between lines.
+            result.Add(new ObjectiveSnapshot
             {
-                value = (int)wide;
-                return true;
-            }
+                Identifier = levelId + ":line:" + index + ":cost:" + costIndex,
+                TargetShape = shape,
+                Current = ObjectiveSnapshot.ReadCount(amount),
+                Required = required,
+                Destination = "Vortex"
+            });
         }
-        catch (Exception) { }
-        return false;
+        return result;
     }
 
     private static string[] ObjectiveLayerShapes(string targetShape)
@@ -327,14 +398,15 @@ public partial class Main
     {
         List<ResourceTile> result = new List<ResourceTile>();
         HashSet<string> observed = new HashSet<string>(StringComparer.Ordinal);
-        HashSet<string> resources = ReadShapeResourceChunkKeys(shape);
+        Dictionary<string, string> resources = ReadShapeResources();
         foreach (IslandModel island in map.Islands)
         {
             if (!island.Definition.CustomData.TryGet<IExtractionIslandConfiguration>(
                     out IExtractionIslandConfiguration extraction)) continue;
             GlobalChunkCoordinate resourceChunk = extraction.ExtractionChunk.ToGlobal(island.Transform);
             string resourceKey = resourceChunk.x + "," + resourceChunk.y + "," + resourceChunk.z;
-            if (!resources.Contains(resourceKey)) continue;
+            if (!resources.TryGetValue(resourceKey, out string resourceShape) ||
+                (shape != null && resourceShape != shape)) continue;
             resourceIslandIds.Add(StableIslandId(island));
             GlobalChunkTransform transform = new GlobalChunkTransform(resourceChunk, island.Rotation);
             IReadOnlyList<IPatchPattern> patterns = extraction.ExtractionPatchPatterns;
@@ -345,16 +417,16 @@ public partial class Main
                     .ToGlobal(transform);
                 Coordinate coordinate = Coordinate.At(tile.x, tile.y, tile.z);
                 if (observed.Add(coordinate.Key))
-                    result.Add(new ResourceTile { Coordinate = coordinate, Shape = shape });
+                    result.Add(new ResourceTile { Coordinate = coordinate, Shape = resourceShape });
             }
         }
         result.Sort((left, right) => CompareCoordinates(left.Coordinate, right.Coordinate));
         return result;
     }
 
-    private HashSet<string> ReadShapeResourceChunkKeys(string shape)
+    private Dictionary<string, string> ReadShapeResources()
     {
-        HashSet<string> result = new HashSet<string>(StringComparer.Ordinal);
+        Dictionary<string, string> result = new Dictionary<string, string>(StringComparer.Ordinal);
         object session = TryGetCurrentSubOrchestrator();
         object resourcesMap = TryGetFieldValueRecursive(session, "ResourcesMap") ??
                               TryGetPropertyValue(session, "ResourcesMap");
@@ -375,13 +447,13 @@ public partial class Main
                                         TryGetPropertyValue(entry, "Item1");
                     string hash = TryGetFieldValueRecursive(definition, "Hash") as string ??
                                   TryGetPropertyValue(definition, "Hash") as string;
-                    if (!string.Equals(hash, shape, StringComparison.Ordinal)) continue;
+                    if (string.IsNullOrWhiteSpace(hash)) continue;
                     object coordinate = TryGetFieldValueRecursive(entry, "Item2") ??
                                         TryGetPropertyValue(entry, "Item2");
                     if (!TryReadCoordinateComponent(coordinate, "x", "X", out int x) ||
                         !TryReadCoordinateComponent(coordinate, "y", "Y", out int y)) continue;
                     TryReadCoordinateComponent(coordinate, "z", "Z", out int z);
-                    result.Add(x + "," + y + "," + z);
+                    result[x + "," + y + "," + z] = hash;
                 }
             }
         }
@@ -394,48 +466,33 @@ public partial class Main
     {
         List<VortexInputSnapshot> result = new List<VortexInputSnapshot>();
         vortexIslandIds = new HashSet<string>(StringComparer.Ordinal);
-        IBuildingDefinition senderDefinition = null;
-        foreach (IslandModel island in map.Islands)
-        {
-            string definition = island.DefinitionId.ToString();
-            if (definition?.IndexOf("Hub", StringComparison.OrdinalIgnoreCase) >= 0)
-                vortexIslandIds.Add(StableIslandId(island));
-        }
-        foreach (BuildingModel building in map.Buildings)
-        {
-            if (!vortexIslandIds.Contains(StableIslandId(building.Island))) continue;
-            string definition = building.Definition?.Id.Name;
-            if (definition?.IndexOf(
-                    "BeltPortSender", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                senderDefinition = building.Definition;
-                break;
-            }
-        }
-        if (senderDefinition == null) return result;
-
-        object session = TryGetCurrentSubOrchestrator();
-        object hubObserver = TryGetPropertyValue(session, "HubObserver") ??
-                             TryGetFieldValueRecursive(session, "HubObserver");
-        object hubSlots = TryGetPropertyValue(hubObserver, "HubSlots") ??
-                          TryGetFieldValueRecursive(hubObserver, "<HubSlots>k__BackingField");
-        object slotsValue = TryGetFieldValueRecursive(hubSlots, "InputSlots") ??
-                            TryGetPropertyValue(hubSlots, "InputSlots");
-        if (!(slotsValue is IEnumerable slots)) return result;
+        // A fresh factory has Vortex slots before the first belt port is built.
+        // Use the same sender definition as the native placement tool.
+        var core = GameHelper.Core;
+        var observer = core?.HubObserver;
+        var hub = observer?.HubIsland;
+        var slots = observer?.HubSlots?.InputSlots;
+        var senderDefinition = core?.Mode?.Buildings?.BeltPortSender;
+        if (hub == null || slots == null || senderDefinition == null) return result;
+        vortexIslandIds.Add(StableIslandId(hub.Value));
 
         IBuildingConnectorData connectorData =
             senderDefinition.CustomData.Get<IBuildingConnectorData>();
         IReadOnlyList<BuildingItemInput> inputs =
             connectorData?.BuildingConnectorsOfType<BuildingItemInput>();
         if (inputs == null) return result;
-        foreach (object slotValue in slots)
+        foreach (GlobalTileTransform slot in slots)
         {
-            if (!(slotValue is GlobalTileTransform slot)) continue;
             for (int inputIndex = 0; inputIndex < inputs.Count; inputIndex++)
             {
-                GlobalTilePivot counterpart = BuildingConnectorExtensions.CounterpartConnector(
-                    inputs[inputIndex].Pivot(slot));
-                AddVortexInput(result, senderDefinition.Id.Name, counterpart);
+                GlobalTilePivot connector = inputs[inputIndex].Pivot(slot);
+                GlobalTilePivot routeApproach =
+                    BuildingConnectorExtensions.CounterpartConnector(connector);
+                AddVortexInput(
+                    result,
+                    senderDefinition.Id.Name,
+                    connector.Position,
+                    routeApproach.Direction.ToString());
             }
         }
         result.Sort((left, right) => string.CompareOrdinal(left.Identifier, right.Identifier));
@@ -445,17 +502,20 @@ public partial class Main
     private static void AddVortexInput(
         ICollection<VortexInputSnapshot> result,
         string definition,
-        GlobalTilePivot input)
+        GlobalTileCoordinate coordinate,
+        string approachDirection)
     {
         string identifier = "vortex:" + definition + ":" +
-                            input.Position.x + ":" + input.Position.y + ":" + input.Position.z;
+                            coordinate.x + ":" + coordinate.y + ":" + coordinate.z;
         foreach (VortexInputSnapshot existing in result)
             if (existing.Identifier == identifier) return;
         result.Add(new VortexInputSnapshot
         {
             Identifier = identifier,
-            Coordinate = Coordinate.At(input.Position.x, input.Position.y, input.Position.z),
-            InputDirection = input.Direction.ToString()
+            // The native path must include the Vortex notch itself. The counterpart is the
+            // final ordinary belt tile, not the drag endpoint that completes the connection.
+            Coordinate = Coordinate.At(coordinate.x, coordinate.y, coordinate.z),
+            InputDirection = approachDirection
         });
     }
 
@@ -644,7 +704,7 @@ public partial class Main
         foreach (BuildingModel building in map.Buildings)
         {
             string kind = ClassifyBuilding(building.Definition?.Id.Name);
-            if (kind == "stacker")
+            if (ObjectiveRegionPolicy.IncludesExistingMachine(kind))
             {
                 machineIslands.Add(StableIslandId(building.Island));
                 continue;
@@ -713,7 +773,8 @@ public partial class Main
         {
             string islandId = StableIslandId(building.Island);
             if (!relevantIslands.Contains(islandId) ||
-                ClassifyBuilding(building.Definition?.Id.Name) != "stacker") continue;
+                !ObjectiveRegionPolicy.IncludesExistingMachine(
+                    ClassifyBuilding(building.Definition?.Id.Name))) continue;
             foreach (GlobalTileCoordinate tile in building.Tiles_G)
                 IncludeCoordinate(
                     bounds, islandId, Coordinate.At(tile.x, tile.y, tile.z));
@@ -804,7 +865,7 @@ public partial class Main
             ["stacker"] = UnobservedMachine("stacker", "stack_layers"),
             ["cutter"] = UnobservedMachine("cutter", "cut_into_halves"),
             ["half_destroyer"] = UnobservedMachine(
-                "half_destroyer", "destroy_one_cut_half")
+                "half_destroyer", "remove_west_half")
         };
         object playerInteraction = TryGetPlayerInteractionOrchestrator();
         object registry = TryGetPlacementInitiatorRegistry(playerInteraction);
@@ -838,7 +899,8 @@ public partial class Main
                 ToolbarSlot = fact.Path.Count >= 2 ? fact.Path[1] + 1 : null,
                 ToolbarPath = new List<int>(fact.Path),
                 Operation = result[kind].Operation,
-                Connectors = ReadMachineConnectors(nativeDefinition, kind)
+                Connectors = ReadMachineConnectors(nativeDefinition, kind),
+                Footprint = ReadMachineFootprint(nativeDefinition)
             };
             MachineSnapshot existing = result[kind];
             if (existing.Definition == null || observed.Available && !existing.Available)
@@ -979,6 +1041,20 @@ public partial class Main
         return result;
     }
 
+    private static List<Coordinate> ReadMachineFootprint(IBuildingDefinition definition)
+    {
+        List<Coordinate> result = new List<Coordinate>();
+        IBuildingConnectorData data = definition?.CustomData.Get<IBuildingConnectorData>();
+        if (data == null) return result;
+        LocalTileBounds bounds = data.TileBounds;
+        for (int z = bounds.Min.z; z <= bounds.Max.z; z++)
+        for (int y = bounds.Min.y; y <= bounds.Max.y; y++)
+        for (int x = bounds.Min.x; x <= bounds.Max.x; x++)
+            result.Add(Coordinate.At(x, y, z));
+        result.Sort(CompareCoordinates);
+        return result;
+    }
+
     private static MachineConnectorSnapshot MachineConnector(
         string kind,
         int index,
@@ -1012,17 +1088,16 @@ public partial class Main
 
     private static void PopulateMachineInstances(
         IReadOnlyList<MachineSnapshot> machines,
-        IMapModel map,
+        IReadOnlyList<(string Kind, BuildingModel Building)> placedMachines,
         IReadOnlyDictionary<string, BuildingModel> occupants)
     {
         Dictionary<string, MachineSnapshot> byKind = new Dictionary<string, MachineSnapshot>(
             StringComparer.Ordinal);
         for (int index = 0; index < machines.Count; index++)
             byKind[machines[index].Kind] = machines[index];
-        foreach (BuildingModel building in map.Buildings)
+        foreach (var (kind, building) in placedMachines)
         {
-            string kind = RelevantMachineKind(building.Definition?.Id.Name);
-            if (kind == null || !byKind.TryGetValue(kind, out MachineSnapshot machine)) continue;
+            if (!byKind.TryGetValue(kind, out MachineSnapshot machine)) continue;
             GlobalTileCoordinate position = building.Transform.Position;
             List<Coordinate> footprint = new List<Coordinate>();
             foreach (GlobalTileCoordinate tile in building.Tiles_G)
@@ -1113,7 +1188,9 @@ public partial class Main
         });
     }
 
-    private List<string> ReadAvailableActions(IMapModel map)
+    private List<string> ReadAvailableActions(
+        IMapModel map,
+        IReadOnlyList<MachineSnapshot> machines)
     {
         List<string> result = new List<string>();
         object registry = TryGetPlacementInitiatorRegistry(TryGetPlayerInteractionOrchestrator());
@@ -1124,6 +1201,13 @@ public partial class Main
             result.Add("place_conveyor_route");
             result.Add("place_conveyor_route_elevated");
         }
+        MachineSnapshot halfDestroyer = null;
+        for (int index = 0; index < machines.Count; index++)
+            if (machines[index].Kind == "half_destroyer") halfDestroyer = machines[index];
+        if (halfDestroyer?.Available == true &&
+            TryResolvePlacementInitiator(
+                registry, HalfDestroyerInitiatorId) is IPlacementInitiator)
+            result.Add("place_half_destroyer");
         if (map.Buildings != null) result.Add("delete_building");
         result.Sort(StringComparer.Ordinal);
         return result;
@@ -1135,6 +1219,8 @@ public partial class Main
             return "mini_miner";
         if (definition?.IndexOf("Stacker", StringComparison.OrdinalIgnoreCase) >= 0)
             return "stacker";
+        if (RelevantMachineKind(definition) == "half_destroyer")
+            return "half_destroyer";
         if (definition?.IndexOf("Belt", StringComparison.OrdinalIgnoreCase) >= 0 ||
             definition?.IndexOf("Merger", StringComparison.OrdinalIgnoreCase) >= 0 ||
             definition?.IndexOf("Splitter", StringComparison.OrdinalIgnoreCase) >= 0)
