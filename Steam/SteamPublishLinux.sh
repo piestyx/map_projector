@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
-CONTENT_PATH=$1
+: "${STEAM_USER:?Set STEAM_USER to your Steam account name before publishing}"
+CONTENT_PATH=${1:?Pass the directory containing the mod to publish}
+[[ -d "$CONTENT_PATH" ]] || { echo "Missing mod directory: $CONTENT_PATH" >&2; exit 1; }
+[[ -s Steam/preview.png ]] || { echo "Missing Steam/preview.png" >&2; exit 1; }
 
 # Get current directory (no conversion needed on Linux)
 CURRENT_DIR="$PWD"
+CONTENT_PATH=$(realpath "$CONTENT_PATH")
 
 # Compose the location of the preview image using forward slashes
 PREVIEW_IMG="$CURRENT_DIR/Steam/preview.png"
@@ -23,15 +28,16 @@ cat Steam/base.tmp.vdf
 TMP_VDF="$CURRENT_DIR/Steam/base.tmp.vdf"
 
 # Execute
-steamcmd +login piestyx +workshop_build_item "$TMP_VDF" +quit
+steamcmd +login "$STEAM_USER" +workshop_build_item "$TMP_VDF" +quit
 
 # Copy published file id back
 cat Steam/base.tmp.vdf
 
-# Grab published file id 
+# Grab published file id
 FILE_ID=$(grep '"publishedfileid"' Steam/base.tmp.vdf | sed 's/.*"publishedfileid"[ \t]*"\([0-9]\+\)".*/\1/')
 
 # Updating original file with new published file ID
+[[ "$FILE_ID" =~ ^[1-9][0-9]*$ ]] || { echo "Missing published file ID" >&2; exit 1; }
 echo "New published file ID: $FILE_ID"
 sed -i 's/\("publishedfileid"[ \t]*"\)[0-9]\+"/\1'"$FILE_ID"'"/' Steam/base.vdf
 

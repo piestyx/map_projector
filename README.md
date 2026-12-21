@@ -1,6 +1,8 @@
 ![Map Projector](assets/readme-banner.png)
 
-[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)](https://learn.microsoft.com/en-us/dotnet/) [![language](https://img.shields.io/badge/language-C%23-239120)](https://learn.microsoft.com/en-us/dotnet/csharp/tour-of-csharp/overview) [![OS](https://img.shields.io/badge/OS-Linux-0078D4)](https://kernel.org) [![CPU](https://img.shields.io/badge/CPU-x86__64-FF8C00)](#build-on-linux)
+[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)](https://learn.microsoft.com/en-us/dotnet/) [![language](https://img.shields.io/badge/language-C%23-239120)](https://learn.microsoft.com/en-us/dotnet/csharp/tour-of-csharp/overview) [![OS](https://img.shields.io/badge/OS-Linux-0078D4)](https://kernel.org) [![CPU](https://img.shields.io/badge/CPU-x86__64-FF8C00)](#build-on-linux) [![Licence](https://img.shields.io/badge/licence-0BSD-207164)](LICENSE)
+
+<img src="assets/shapez-2.svg" align="right" width="80" height="80" alt="">
 
 # map_projector
 
@@ -52,3 +54,15 @@ The .NET 10 harness uses temporary files and a fake executor. It needs no game o
 dotnet run --project tests/CompanionHarness -- publication
 dotnet run --project tests/CompanionHarness -- actions
 ```
+
+## Workshop
+
+The scripts in `Steam/` publish to the Workshop. You can skip them for local play. They need `STEAM_USER`, a preview at `Steam/preview.png` and the folder to upload as their first argument.
+
+## Licence and credits
+
+My code, documentation and [conveyor icon](assets/shapez-2.svg) are under [0BSD](LICENSE). You can use, change and share them, including commercially, without crediting me.
+
+The optional [Steam publishing files](Steam/) draw on [tobspr Games’ examples](https://github.com/tobspr-games/shapez2-mod-samples) and [Raphdf201’s template](https://github.com/Raphdf201/shapez2-template). Keep [tobspr Games’ MIT notice](Steam/LICENSE) with the adapted files. Raphdf201’s own contributions use [the Unlicense](https://github.com/Raphdf201/shapez2-template/blob/master/LICENSE.txt).
+
+This is an unofficial mod for [Shapez 2](https://shapez2.com/) by tobspr Games. The licence excludes the game, its assets and branding (including the banner), Shapez Shifter and other dependencies.

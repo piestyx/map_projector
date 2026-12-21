@@ -6,5 +6,5 @@
     "previewfile" "${PREVIEW_IMG}"
     "visibility" "0"
     "title" "map_projector"
-    "description" "Extract the map and layout data as a psuedo-gridworld for AI interpretation"
+    "description" "Export local snapshots of a Shapez 2 factory and accept building requests."
 }
